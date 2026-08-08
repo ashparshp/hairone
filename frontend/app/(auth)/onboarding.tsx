@@ -153,11 +153,20 @@ export default function OnboardingScreen() {
                   <UserAvatar
                     uri={avatar}
                     name={name}
+                    gender={gender}
                     size={108}
                     borderWidth={2}
                     borderColor={colors.border}
                   />
-                  <View style={[styles.camIcon, { backgroundColor: colors.tint }]}>
+                  <View
+                    style={[
+                      styles.camIcon,
+                      {
+                        backgroundColor: colors.tint,
+                        borderColor: colors.background,
+                      },
+                    ]}
+                  >
                     <Camera size={16} color="#0f172a" />
                   </View>
                 </TouchableOpacity>
@@ -306,7 +315,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#fff',
   },
   avatarHint: {
     marginTop: 12,
