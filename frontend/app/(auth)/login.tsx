@@ -36,7 +36,7 @@ export default function LoginScreen() {
 
   const verifyingRef = useRef(false);
   const phoneValid = Boolean(normalizeIndianPhone(phone));
-  const sheetColor = theme === "dark" ? colors.background : "#ffffff";
+  const sheetColor = theme === "dark" ? "#18181b" : "#F7F8FA";
   const canSubmit =
     !loading && (step === 1 ? phoneValid : otp.length === 4);
 

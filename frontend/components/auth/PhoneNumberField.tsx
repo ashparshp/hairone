@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { Phone } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { Spacing } from "../../constants/Spacing";
 
@@ -19,27 +18,33 @@ export default function PhoneNumberField({
   autoFocus = false,
   onSubmitEditing,
 }: PhoneNumberFieldProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const [focused, setFocused] = useState(false);
+  const isDark = theme === "dark";
 
   return (
     <View
       style={[
         styles.container,
         {
-          borderBottomColor: focused ? colors.tint : colors.border,
+          backgroundColor: isDark ? colors.surfaceSoft : "#F3F4F6",
+          borderColor: focused ? colors.tint : "transparent",
         },
       ]}
     >
-      <Phone
-        size={20}
-        color={focused ? colors.tint : colors.textMuted}
-        style={styles.icon}
-      />
-      <Text style={[styles.prefix, { color: colors.textMuted }]}>+91</Text>
+      <View
+        style={[
+          styles.prefixWrap,
+          {
+            backgroundColor: isDark ? colors.card : "#E5E7EB",
+          },
+        ]}
+      >
+        <Text style={[styles.prefix, { color: colors.text }]}>+91</Text>
+      </View>
       <TextInput
         style={[styles.input, { color: colors.text }]}
-        placeholder="Mobile number"
+        placeholder="Enter mobile number"
         placeholderTextColor={colors.textMuted}
         keyboardType="phone-pad"
         value={value}
@@ -63,22 +68,25 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: 1.5,
-    minHeight: 52,
-    paddingBottom: Spacing.sm,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    minHeight: 56,
+    overflow: "hidden",
   },
-  icon: {
-    marginRight: Spacing.md,
+  prefixWrap: {
+    paddingHorizontal: Spacing.lg,
+    alignSelf: "stretch",
+    justifyContent: "center",
   },
   prefix: {
     fontSize: 16,
-    fontWeight: "600",
-    marginRight: Spacing.sm,
+    fontWeight: "700",
   },
   input: {
     flex: 1,
     fontSize: 16,
     fontWeight: "500",
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.lg,
   },
 });

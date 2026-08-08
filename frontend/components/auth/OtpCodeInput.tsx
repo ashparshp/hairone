@@ -24,9 +24,11 @@ export default function OtpCodeInput({
   length = 4,
   autoFocus = true,
 }: OtpCodeInputProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const inputRef = useRef<TextInput>(null);
   const boxes = Array.from({ length }, (_, i) => i);
+  const isDark = theme === "dark";
+  const idleBg = isDark ? colors.surfaceSoft : "#F3F4F6";
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -57,16 +59,17 @@ export default function OtpCodeInput({
         style={styles.boxesRow}
       >
         {boxes.map((i) => {
-          const filled = Boolean(value[i]);
           const active = value.length === i;
+          const filled = Boolean(value[i]);
           return (
             <View
               key={i}
               style={[
                 styles.box,
                 {
-                  borderBottomColor:
-                    active || filled ? colors.tint : colors.border,
+                  backgroundColor: idleBg,
+                  borderColor: active || filled ? colors.tint : "transparent",
+                  borderWidth: 1.5,
                 },
               ]}
             >
@@ -94,17 +97,17 @@ const styles = StyleSheet.create({
   boxesRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: Spacing.lg,
+    gap: Spacing.md,
   },
   box: {
     flex: 1,
-    height: 52,
-    borderBottomWidth: 1.5,
+    height: 56,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
   digit: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "700",
   },
 });
