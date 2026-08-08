@@ -206,7 +206,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [user?._id, user?.id]);
+  }, [user?._id]);
 
   const dismissOnboarding = React.useCallback(async () => {
     const userId = getUserId(user);
