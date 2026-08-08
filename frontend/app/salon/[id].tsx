@@ -19,6 +19,7 @@ import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { formatLocalDate } from '../../utils/date';
 import { getBookingId } from '../../utils/ticket';
+import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
 
 export default function ShopDetailsScreen() {
   const params = useLocalSearchParams();
@@ -31,14 +32,17 @@ export default function ShopDetailsScreen() {
   const bookingContext = useBooking();
   const fetchBookings = bookingContext ? bookingContext.fetchBookings : null;
 
-  // Optimistically initialize shop with passed params if available
+  const cachedCover = peekShopCover(id as string);
+
+  // Optimistically initialize shop with passed params if available (incl. cover for instant image)
   const [shop, setShop] = useState<any>(name ? {
     _id: id,
     name,
     address,
     rating: Number(rating) || 0,
-    reviewCount: Number(reviewCount) || 0
-  } : null);
+    reviewCount: Number(reviewCount) || 0,
+    ...(cachedCover ? { image: cachedCover } : {}),
+  } : cachedCover ? { _id: id, image: cachedCover } : null);
 
   const [barbers, setBarbers] = useState<any[]>([]); 
   const [reviews, setReviews] = useState<any[]>([]);
@@ -157,7 +161,17 @@ export default function ShopDetailsScreen() {
     try {
       const res = await api.get(`/shops/${id}`);
       // Merge full details with existing partial state to avoid flicker
-      setShop((prev: any) => ({ ...prev, ...res.data.shop }));
+      setShop((prev: any) => {
+        const next = { ...prev, ...res.data.shop };
+        // Keep list cover URI when API only re-signs the same asset (avoids remount flash)
+        if (prev?.image && next.image && getStableImageKey(prev.image) === getStableImageKey(next.image)) {
+          next.image = prev.image;
+        } else if (!next.image && prev?.image) {
+          next.image = prev.image;
+        }
+        if (next.image) rememberShopCover(id as string, next.image);
+        return next;
+      });
       setBarbers(res.data.barbers);
       try {
         const reviewsRes = await getShopReviews(id as string);
@@ -433,7 +447,14 @@ export default function ShopDetailsScreen() {
       {/* --- STEP 1 HEADER --- */}
       {step === 1 && (
         <View style={styles.headerImageContainer}>
-             <RemoteImage uri={shop?.image} style={styles.headerImage} resizeMode="cover" />
+             <RemoteImage
+               uri={shop?.image}
+               recyclingKey={String(id)}
+               priority="high"
+               transition={0}
+               style={styles.headerImage}
+               resizeMode="cover"
+             />
              <View style={styles.overlay} />
              
              <TouchableOpacity style={styles.backBtnAbsolute} onPress={() => router.back()}>
@@ -787,7 +808,7 @@ export default function ShopDetailsScreen() {
                                     style={[styles.galleryItem, { borderColor: colors.border }]}
                                     onPress={() => setViewingImage(img)}
                                 >
-                                    <RemoteImage uri={img} style={styles.galleryImage} resizeMode="cover" />
+                                    <RemoteImage uri={img} recyclingKey={img} style={styles.galleryImage} resizeMode="cover" />
                                 </TouchableOpacity>
                             ))}
                         </View>

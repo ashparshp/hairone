@@ -9,6 +9,7 @@ import { FadeInView } from '../../components/AnimatedViews';
 import { BookingTicket } from '../../components/BookingTicket';
 import { UserAvatar } from '../../components/UserAvatar';
 import { formatLocalDate } from '../../utils/date';
+import { rememberShopCover } from '../../utils/shopImageCache';
 import { createReview } from '../../services/api';
 
 export default function BookingsScreen() {
@@ -192,8 +193,23 @@ export default function BookingsScreen() {
   };
 
   const handleRebook = (booking: any) => {
-    const shopId = booking.shopId?._id || booking.shopId;
+    const shop = typeof booking.shopId === 'object' ? booking.shopId : null;
+    const shopId = shop?._id || booking.shopId;
     if (!shopId) return;
+    if (shop?.image) rememberShopCover(shopId, shop.image);
+    if (shop?.name) {
+      router.push({
+        pathname: '/salon/[id]',
+        params: {
+          id: String(shopId),
+          name: shop.name,
+          address: shop.address || '',
+          rating: String(shop.rating ?? 0),
+          reviewCount: String(shop.reviewCount || 0),
+        },
+      } as any);
+      return;
+    }
     router.push(`/salon/${shopId}` as any);
   };
 

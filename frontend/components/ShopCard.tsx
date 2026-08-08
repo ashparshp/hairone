@@ -34,6 +34,7 @@ export const ShopCard: React.FC<ShopCardProps> = ({ shop, onPress, index, isFavo
         <View style={styles.imageContainer}>
           <RemoteImage
             uri={shop.image}
+            recyclingKey={shop._id}
             style={styles.image}
             resizeMode="cover"
           />

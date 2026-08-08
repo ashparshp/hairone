@@ -25,8 +25,10 @@ import { ShopCardSkeleton } from "../../components/ShopCardSkeleton";
 import { ScalePress } from "../../components/ScalePress";
 import Logo from "../../components/Logo";
 import { UserAvatar } from "../../components/UserAvatar";
+import { Image } from "expo-image";
 import api from "../../services/api";
 import { toggleFavoriteShop } from "../../services/favorites";
+import { rememberShopCover } from "../../utils/shopImageCache";
 
 const { width } = Dimensions.get('window');
 
@@ -142,6 +144,15 @@ export default function HomeScreen() {
       const res = await api.get(`/shops?${params.toString()}`);
       if (seq !== fetchSeq.current) return;
       setRawShops(res.data);
+      const coverUris = (Array.isArray(res.data) ? res.data : [])
+        .map((shop: any) => {
+          if (shop?._id && shop?.image) rememberShopCover(shop._id, shop.image);
+          return shop?.image;
+        })
+        .filter(Boolean);
+      if (coverUris.length) {
+        Image.prefetch(coverUris).catch(() => {});
+      }
     } catch (e) {
       if (seq !== fetchSeq.current) return;
       if (__DEV__) console.log("Error fetching shops:", e);
@@ -225,16 +236,19 @@ export default function HomeScreen() {
           <ShopCard
             shop={item}
             index={index}
-            onPress={() => router.push({
-              pathname: '/salon/[id]',
-              params: {
-                id: item._id,
-                name: item.name,
-                address: item.address,
-                rating: String(item.rating ?? 0),
-                reviewCount: String(item.reviewCount || 0),
-              },
-            })}
+            onPress={() => {
+              rememberShopCover(item._id, item.image);
+              router.push({
+                pathname: '/salon/[id]',
+                params: {
+                  id: item._id,
+                  name: item.name,
+                  address: item.address,
+                  rating: String(item.rating ?? 0),
+                  reviewCount: String(item.reviewCount || 0),
+                },
+              });
+            }}
             isFavorite={user?.favorites?.includes(item._id)}
             onToggleFavorite={toggleFavorite}
           />

@@ -15,6 +15,7 @@ import { FadeInView } from "../../components/AnimatedViews";
 import { RemoteImage } from "../../components/RemoteImage";
 import { useToast } from "../../context/ToastContext";
 import { getFavoriteShops } from "../../services/favorites";
+import { rememberShopCover } from "../../utils/shopImageCache";
 import { Shop } from "../../types";
 
 export default function FavoritesScreen() {
@@ -60,9 +61,26 @@ export default function FavoritesScreen() {
           styles.card,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
-        onPress={() => router.push(`/salon/${item._id}`)}
+        onPress={() => {
+          rememberShopCover(item._id, item.image);
+          router.push({
+            pathname: "/salon/[id]",
+            params: {
+              id: item._id,
+              name: item.name,
+              address: item.address,
+              rating: String(item.rating ?? 0),
+              reviewCount: String((item as any).reviewCount || 0),
+            },
+          });
+        }}
       >
-        <RemoteImage uri={item.image} style={styles.image} resizeMode="cover" />
+        <RemoteImage
+          uri={item.image}
+          recyclingKey={item._id}
+          style={styles.image}
+          resizeMode="cover"
+        />
         <View style={styles.info}>
           <View style={styles.nameRow}>
             <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
