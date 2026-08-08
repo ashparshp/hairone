@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "nodemon src/index.js"
+    "dev": "nodemon src/index.js",
+    "seed:shops": "node scripts/seedShops.js",
+    "seed:shops:reset": "node scripts/seedShops.js --clear"
   },
   "keywords": [],
   "author": "",
