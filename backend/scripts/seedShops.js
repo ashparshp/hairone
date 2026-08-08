@@ -102,7 +102,7 @@ const SALONS = [
     rating: 4.9,
     reviewCount: 210,
     cover:
-      "https://images.unsplash.com/photo-1634449572690-53fc9583a9d0?auto=format&fit=crop&w=1200&q=80",
+      "https://images.unsplash.com/photo-1522338140262-f46f5913618a?auto=format&fit=crop&w=1200&q=80",
     gallery: [
       "https://images.unsplash.com/photo-1562322140-8baeececf3df?auto=format&fit=crop&w=1200&q=80",
       "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=1200&q=80",
@@ -156,9 +156,9 @@ const SALONS = [
     rating: 4.3,
     reviewCount: 41,
     cover:
-      "https://images.unsplash.com/photo-1593702213370-cb0b0f4e8c0e?auto=format&fit=crop&w=1200&q=80",
+      "https://images.unsplash.com/photo-1600948836101-f9ffda59d250?auto=format&fit=crop&w=1200&q=80",
     gallery: [
-      "https://images.unsplash.com/photo-1621607512214-682354f5b0a5?auto=format&fit=crop&w=1200&q=80",
+      "https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?auto=format&fit=crop&w=1200&q=80",
       "https://images.unsplash.com/photo-1616394584738-fc6e612e71b9?auto=format&fit=crop&w=1200&q=80",
     ],
     barbers: ["Harsh"],
@@ -189,6 +189,16 @@ function slugify(name) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 }
+
+/** Verified fallbacks if a primary Unsplash URL 404s later. */
+const IMAGE_FALLBACKS = [
+  "https://images.unsplash.com/photo-1522338140262-f46f5913618a?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1600948836101-f9ffda59d250?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1519699047748-de8e457a634e?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1580618672591-eb180b1a973f?auto=format&fit=crop&w=1200&q=80",
+];
 
 function downloadBuffer(url, redirects = 0) {
   return new Promise((resolve, reject) => {
@@ -233,6 +243,25 @@ function downloadBuffer(url, redirects = 0) {
       req.destroy(new Error(`Timeout downloading ${url}`));
     });
   });
+}
+
+async function downloadWithFallback(primaryUrl) {
+  const tried = new Set();
+  const candidates = [primaryUrl, ...IMAGE_FALLBACKS];
+  let lastError;
+  for (const url of candidates) {
+    if (tried.has(url)) continue;
+    tried.add(url);
+    try {
+      return await downloadBuffer(url);
+    } catch (err) {
+      lastError = err;
+      if (url !== primaryUrl) {
+        process.stdout.write(`retry… `);
+      }
+    }
+  }
+  throw lastError || new Error(`Failed to download ${primaryUrl}`);
 }
 
 function publicSpacesUrl(key) {
@@ -281,7 +310,7 @@ async function prepareSalonImages(salon) {
   const uploaded = [];
   for (const src of sources) {
     process.stdout.write(`  ↓ ${src.role}… `);
-    const raw = await downloadBuffer(src.url);
+    const raw = await downloadWithFallback(src.url);
     const key = `seed/shops/${slug}/${stamp}-${src.role}.jpg`;
     const url = await uploadJpeg(raw, key);
     uploaded.push(url);
