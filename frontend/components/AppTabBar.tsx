@@ -1,7 +1,6 @@
 import React, { useEffect } from "react";
 import {
   View,
-  Text,
   Pressable,
   StyleSheet,
   Platform,
@@ -9,19 +8,32 @@ import {
   type ViewStyle,
 } from "react-native";
 import Animated, {
-  interpolateColor,
+  Easing,
+  Extrapolation,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "../context/ThemeContext";
 import { Spacing } from "../constants/Spacing";
 
-const INDICATOR_WIDTH = 22;
+const INDICATOR_WIDTH = 24;
+const INDICATOR_HEIGHT = 3;
 const BAR_PAD_H = 4;
-const SPRING = { damping: 16, stiffness: 220, mass: 0.7 };
+
+/** Smooth, non-bouncy easing — feels more intentional than spring */
+const MOVE = {
+  duration: 340,
+  easing: Easing.bezier(0.32, 0.72, 0, 1),
+};
+
+const FADE = {
+  duration: 220,
+  easing: Easing.out(Easing.cubic),
+};
 
 export type AppTabItem = {
   id: string;
@@ -55,22 +67,38 @@ function TabButton({
   onPress: () => void;
 }) {
   const progress = useSharedValue(isActive ? 1 : 0);
+  const pressed = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = withSpring(isActive ? 1 : 0, SPRING);
+    progress.value = withTiming(isActive ? 1 : 0, FADE);
   }, [isActive, progress]);
 
-  const iconStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + progress.value * 0.1 }],
+  const contentStyle = useAnimatedStyle(() => {
+    const p = progress.value;
+    return {
+      transform: [
+        { translateY: interpolate(p, [0, 1], [1.5, 0]) },
+        {
+          scale: interpolate(p, [0, 1], [0.96, 1]) * (1 - pressed.value * 0.06),
+        },
+      ],
+    };
+  });
+
+  const activeLayer = useAnimatedStyle(() => ({
+    opacity: progress.value,
   }));
 
-  const labelStyle = useAnimatedStyle(() => ({
-    color: interpolateColor(
-      progress.value,
-      [0, 1],
-      [inactiveColor, activeColor],
-    ),
-    opacity: 0.75 + progress.value * 0.25,
+  const inactiveLayer = useAnimatedStyle(() => ({
+    opacity: 1 - progress.value,
+  }));
+
+  const labelActive = useAnimatedStyle(() => ({
+    opacity: progress.value,
+  }));
+
+  const labelInactive = useAnimatedStyle(() => ({
+    opacity: 1 - progress.value,
   }));
 
   const Icon = item.icon;
@@ -78,32 +106,54 @@ function TabButton({
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.tab, pressed && { opacity: 0.75 }]}
+      onPressIn={() => {
+        pressed.value = withTiming(1, { duration: 90 });
+      }}
+      onPressOut={() => {
+        pressed.value = withTiming(0, { duration: 160 });
+      }}
+      style={styles.tab}
       accessibilityRole="tab"
       accessibilityLabel={item.label}
       accessibilityState={{ selected: isActive }}
     >
-      <Animated.View style={iconStyle}>
-        <Icon
-          size={22}
-          color={isActive ? activeColor : inactiveColor}
-          strokeWidth={isActive ? 2.4 : 2}
-        />
+      <Animated.View style={[styles.tabContent, contentStyle]}>
+        <View style={styles.iconStack}>
+          <Animated.View style={[styles.iconLayer, inactiveLayer]}>
+            <Icon size={22} color={inactiveColor} strokeWidth={2} />
+          </Animated.View>
+          <Animated.View style={[styles.iconLayer, activeLayer]}>
+            <Icon size={22} color={activeColor} strokeWidth={2.35} />
+          </Animated.View>
+        </View>
+
+        <View style={styles.labelStack}>
+          <Animated.Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[styles.label, styles.labelBase, { color: inactiveColor }, labelInactive]}
+          >
+            {item.label}
+          </Animated.Text>
+          <Animated.Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            style={[
+              styles.label,
+              styles.labelBase,
+              styles.labelActive,
+              { color: activeColor },
+              labelActive,
+            ]}
+          >
+            {item.label}
+          </Animated.Text>
+        </View>
+
+        <View style={styles.indicatorSpacer} />
       </Animated.View>
-      <Animated.Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.85}
-        style={[
-          styles.label,
-          { fontWeight: isActive ? "700" : "500" },
-          labelStyle,
-        ]}
-      >
-        {item.label}
-      </Animated.Text>
-      {/* Spacer so layout matches indicator track */}
-      <View style={styles.indicatorSpacer} />
     </Pressable>
   );
 }
@@ -120,23 +170,45 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
   );
 
   const barWidth = useSharedValue(0);
-  const indicatorIndex = useSharedValue(activeTabIndex);
+  const fromIndex = useSharedValue(activeTabIndex);
+  const toIndex = useSharedValue(activeTabIndex);
+  const moveProgress = useSharedValue(1);
 
   useEffect(() => {
-    indicatorIndex.value = withSpring(activeTabIndex, SPRING);
-  }, [activeTabIndex, indicatorIndex]);
+    const visual =
+      fromIndex.value +
+      (toIndex.value - fromIndex.value) * moveProgress.value;
+    fromIndex.value = visual;
+    toIndex.value = activeTabIndex;
+    moveProgress.value = 0;
+    moveProgress.value = withTiming(1, MOVE);
+  }, [activeTabIndex, fromIndex, moveProgress, toIndex]);
 
   const indicatorStyle = useAnimatedStyle(() => {
     const inner = Math.max(barWidth.value - BAR_PAD_H * 2, 0);
     const tabW = tabs.length > 0 ? inner / tabs.length : 0;
-    const x =
-      BAR_PAD_H +
-      indicatorIndex.value * tabW +
-      (tabW - INDICATOR_WIDTH) / 2;
+    const p = moveProgress.value;
+
+    const centerOf = (index: number) =>
+      BAR_PAD_H + index * tabW + tabW / 2;
+
+    const fromC = centerOf(fromIndex.value);
+    const toC = centerOf(toIndex.value);
+    const center = fromC + (toC - fromC) * p;
+
+    const distance = Math.abs(toIndex.value - fromIndex.value);
+    const stretch = interpolate(
+      p,
+      [0, 0.4, 1],
+      [1, 1 + Math.min(distance, 2.5) * 0.65, 1],
+      Extrapolation.CLAMP,
+    );
+    const width = INDICATOR_WIDTH * stretch;
 
     return {
-      transform: [{ translateX: x }],
+      width,
       opacity: barWidth.value > 0 ? 1 : 0,
+      transform: [{ translateX: center - width / 2 }],
     };
   });
 
@@ -236,27 +308,56 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
     minHeight: 48,
     zIndex: 1,
+  },
+  tabContent: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+    width: "100%",
+  },
+  iconStack: {
+    width: 24,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconLayer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  labelStack: {
+    height: 13,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  labelBase: {
+    position: "absolute",
+    left: 0,
+    right: 0,
   },
   label: {
     fontSize: 10,
     letterSpacing: 0.1,
     textAlign: "center",
-    width: "100%",
+    fontWeight: "500",
+  },
+  labelActive: {
+    fontWeight: "700",
   },
   indicatorSpacer: {
     width: INDICATOR_WIDTH,
-    height: 3,
+    height: INDICATOR_HEIGHT,
     marginTop: 2,
   },
   indicator: {
     position: "absolute",
     bottom: 8,
     left: 0,
-    width: INDICATOR_WIDTH,
-    height: 3,
+    height: INDICATOR_HEIGHT,
     borderRadius: 999,
   },
 });
