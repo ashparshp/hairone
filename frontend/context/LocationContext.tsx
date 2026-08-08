@@ -121,21 +121,54 @@ export const LocationProvider = ({
       }
       setPermissionGranted(true);
 
-      // Fast path — last known GPS (often instant); unblocks home shop fetch
+      // Fast path — last known (usually instant). Soft refresh stops here so we
+      // don't log GPS timeouts when location is already usable in the UI.
+      let lastKnown: Location.LocationObject | null = null;
       try {
-        const lastKnown = await Location.getLastKnownPositionAsync();
-        if (lastKnown) {
-          setLocation(lastKnown);
-          hasLocationRef.current = true;
-          setHasAttemptedLocation(true);
-        }
+        lastKnown = (await Location.getLastKnownPositionAsync()) || null;
       } catch {
-        // ignore
+        lastKnown = null;
       }
 
+      if (lastKnown) {
+        setLocation(lastKnown);
+        hasLocationRef.current = true;
+        setHasAttemptedLocation(true);
+        lastFetchedRef.current = Date.now();
+
+        if (!force) {
+          if (!locationName || locationName === "Locating...") {
+            try {
+              const address = await withTimeout(
+                Location.reverseGeocodeAsync(lastKnown.coords),
+                2500,
+              );
+              if (address[0]) {
+                const city =
+                  address[0].city || address[0].region || "Unknown City";
+                const country = address[0].isoCountryCode || "";
+                const name = `${city}, ${country}`;
+                setLocationName(name);
+                await writeCache({
+                  location: lastKnown,
+                  locationName: name,
+                  savedAt: lastFetchedRef.current,
+                });
+              }
+            } catch {
+              // keep existing label
+            }
+          }
+          return;
+        }
+      }
+
+      // Fresh GPS only when forced (pull-to-refresh) or no last-known fix
       const loc = await withTimeout(
         Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
+          accuracy: force
+            ? Location.Accuracy.Balanced
+            : Location.Accuracy.Low,
         }),
         GPS_TIMEOUT_MS,
       );
@@ -165,16 +198,21 @@ export const LocationProvider = ({
         locationName: name,
         savedAt: lastFetchedRef.current,
       });
-    } catch (e) {
-      if (__DEV__) console.log("Error fetching location", e);
-      if (!hasLocationRef.current) {
-        setLocationName("Location Unavailable");
+    } catch (e: any) {
+      // If UI already has a fix (cache / last-known), timeout is harmless
+      if (hasLocationRef.current) {
+        lastFetchedRef.current = Date.now();
+        return;
       }
+      if (__DEV__ && e?.message !== "location_timeout") {
+        console.log("Location unavailable", e?.message || e);
+      }
+      setLocationName("Location Unavailable");
     } finally {
       setIsLocating(false);
       setHasAttemptedLocation(true);
     }
-  }, []);
+  }, [locationName]);
 
   // Start only after auth finishes so SecureStore isn't contended during splash
   useEffect(() => {
