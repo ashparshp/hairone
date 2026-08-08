@@ -23,7 +23,11 @@ export default function TabLayout() {
 
   // 2. If NO USER (Logout) -> Prevent Tabs from rendering to avoid crash
   if (!user) {
-    return <Redirect href="/(auth)/login" />;
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <Redirect href="/(auth)/login" />
+      </View>
+    );
   }
 
   return (

@@ -163,24 +163,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // 4. Logout Function (Clears Storage)
-  const logout = React.useCallback(async () => {
-    try {
-      await api.post('/auth/logout');
-    } catch (e) {
-      console.log('Server logout failed; clearing local session anyway', e);
-    }
-
-    if (Platform.OS === 'web') {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-    } else {
-      await SecureStore.deleteItemAsync('token');
-      await SecureStore.deleteItemAsync('user');
-    }
+  // 4. Logout — clear session first so we don't sit on a blank transition
+  const logout = React.useCallback(() => {
     setToken(null);
     setUser(null);
-  }, []);
+
+    // Navigate immediately; avoid waiting on network/storage
+    try {
+      router.replace('/(auth)/login');
+    } catch (e) {
+      console.log('Logout navigation failed', e);
+    }
+
+    // Best-effort cleanup in the background
+    void (async () => {
+      try {
+        await api.post('/auth/logout');
+      } catch (e) {
+        console.log('Server logout failed; clearing local session anyway', e);
+      }
+
+      try {
+        if (Platform.OS === 'web') {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+        } else {
+          await SecureStore.deleteItemAsync('token');
+          await SecureStore.deleteItemAsync('user');
+        }
+      } catch (e) {
+        console.log('Failed to clear local session storage', e);
+      }
+    })();
+  }, [router]);
 
   // Register the logout function with the API interceptor
   useEffect(() => {

@@ -119,7 +119,7 @@ export default function LoginScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: sheetColor }]}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.keyboardView}
@@ -137,7 +137,7 @@ export default function LoginScreen() {
               disabled={step !== 2}
               style={styles.logoWrap}
             >
-              <Logo width={240} height={94} color="#0f172a" />
+              <Logo width={240} height={94} color="#FFFFFF" />
             </TouchableOpacity>
           </LoginHero>
 

@@ -15,7 +15,7 @@ SplashScreen.preventAutoHideAsync();
 
 function AppContent() {
   const { isLoading } = useAuth();
-  const { theme } = useTheme();
+  const { theme, colors } = useTheme();
   const [isSplashVisible, setIsSplashVisible] = useState(true);
 
   useEffect(() => {
@@ -45,7 +45,13 @@ function AppContent() {
 
   return (
     <>
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.background },
+          animation: 'fade',
+        }}
+      >
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="salon" />

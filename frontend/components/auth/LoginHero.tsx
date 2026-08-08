@@ -20,8 +20,8 @@ export default function LoginHero({ children, sheetColor }: LoginHeroProps) {
 
   const gradient = (
     isDark
-      ? ["#6B7280", "#787F8C", "#5C6370"]
-      : ["#E8EAED", "#D1D5DB", "#C0C5CE"]
+      ? ["#3F3F46", "#52525B", "#27272A"]
+      : ["#9CA3AF", "#6B7280", "#52525B"]
   ) as [string, string, ...string[]];
 
   return (

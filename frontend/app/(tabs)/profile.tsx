@@ -145,10 +145,8 @@ export default function ProfileScreen() {
 
   const handleLogout = () => {
     setLogoutModalVisible(false);
-    setTimeout(() => {
-      logout();
-      showToast("Logged out successfully", "success");
-    }, 300);
+    logout();
+    showToast("Logged out successfully", "success");
   };
 
   const handleApply = async () => {
