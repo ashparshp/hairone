@@ -183,7 +183,7 @@ export default function AdminMenu() {
 
 const styles = StyleSheet.create({
   scroll: {
-    paddingBottom: Spacing.xxl,
+    paddingBottom: 110,
   },
   section: {
     borderRadius: Spacing.round.lg,

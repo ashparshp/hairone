@@ -197,7 +197,7 @@ export default function AdminApprovals() {
 
 const styles = StyleSheet.create({
   list: {
-    paddingBottom: Spacing.xxl,
+    paddingBottom: 110,
   },
   card: {
     padding: Spacing.lg,

@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: Spacing.xl,
-    paddingBottom: 80,
+    paddingBottom: 110,
   },
   welcomeContent: {
     alignItems: "center",

@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.lg,
   },
   scroll: {
-    paddingBottom: Spacing.xxl,
+    paddingBottom: 110,
   },
   financeRow: {
     flexDirection: "row",
