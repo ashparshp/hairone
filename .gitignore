@@ -19,12 +19,14 @@ Thumbs.db
 .idea/
 .cursor/
 .vscode/
-scripts/
+# Root/agent helper scripts only — keep backend/scripts tracked
+/scripts/
 *.swp
 *.swo
 
 # Backend
 backend/uploads/
+backend/seed-assets/
 backend/.vscode/
 
 # Frontend
