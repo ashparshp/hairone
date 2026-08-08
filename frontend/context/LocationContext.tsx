@@ -1,5 +1,25 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
-import * as Location from 'expo-location';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
+import { Platform } from "react-native";
+import * as Location from "expo-location";
+import * as SecureStore from "expo-secure-store";
+import { useAuth } from "./AuthContext";
+
+const LOCATION_CACHE_KEY = "hairone_last_location_v1";
+const CACHE_DURATION = 10 * 60 * 1000; // 10 minutes
+const GPS_TIMEOUT_MS = 4000;
+
+type CachedLocation = {
+  location: Location.LocationObject;
+  locationName: string;
+  savedAt: number;
+};
 
 type LocationContextType = {
   location: Location.LocationObject | null;
@@ -12,7 +32,7 @@ type LocationContextType = {
 
 const LocationContext = createContext<LocationContextType>({
   location: null,
-  locationName: 'Locating...',
+  locationName: "Locating...",
   isLocating: false,
   hasAttemptedLocation: false,
   permissionGranted: false,
@@ -21,95 +41,188 @@ const LocationContext = createContext<LocationContextType>({
 
 export const useLocation = () => useContext(LocationContext);
 
-export const LocationProvider = ({ children }: { children: React.ReactNode }) => {
-  const [location, setLocation] = useState<Location.LocationObject | null>(null);
+async function readCache(): Promise<CachedLocation | null> {
+  try {
+    const raw =
+      Platform.OS === "web"
+        ? localStorage.getItem(LOCATION_CACHE_KEY)
+        : await SecureStore.getItemAsync(LOCATION_CACHE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedLocation;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCache(payload: CachedLocation) {
+  try {
+    const raw = JSON.stringify(payload);
+    if (Platform.OS === "web") {
+      localStorage.setItem(LOCATION_CACHE_KEY, raw);
+    } else {
+      await SecureStore.setItemAsync(LOCATION_CACHE_KEY, raw);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("location_timeout")), ms);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+export const LocationProvider = ({
+  children,
+}: {
+  children: React.ReactNode;
+}) => {
+  const { isLoading: authLoading } = useAuth();
+  const [location, setLocation] = useState<Location.LocationObject | null>(
+    null,
+  );
   const [locationName, setLocationName] = useState("Locating...");
-  const [isLocating, setIsLocating] = useState(true);
+  const [isLocating, setIsLocating] = useState(false);
   const [hasAttemptedLocation, setHasAttemptedLocation] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
-  const [lastFetched, setLastFetched] = useState<number>(0);
+  const lastFetchedRef = useRef(0);
+  const hasLocationRef = useRef(false);
 
-  const CACHE_DURATION = 10 * 60 * 1000; // 10 minutes
-
-  const refreshLocation = async (force = false) => {
+  const refreshLocation = useCallback(async (force = false) => {
     const now = Date.now();
-    // Use cached location if available and fresh enough
-    if (!force && lastFetched > 0 && (now - lastFetched < CACHE_DURATION)) {
-      console.log("Using cached location");
+    if (
+      !force &&
+      lastFetchedRef.current > 0 &&
+      now - lastFetchedRef.current < CACHE_DURATION
+    ) {
+      setHasAttemptedLocation(true);
+      setIsLocating(false);
       return;
     }
 
     setIsLocating(true);
-    setLocationName("Locating...");
-
-    let hasLocation = false; // Track success locally within this run
 
     try {
-      let { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== "granted") {
         setLocationName("Permission Denied");
-        setIsLocating(false);
-        setHasAttemptedLocation(true);
         setPermissionGranted(false);
         return;
       }
       setPermissionGranted(true);
 
-      // 1. Try Last Known Location first (Fast)
+      // Fast path — last known GPS (often instant); unblocks home shop fetch
       try {
         const lastKnown = await Location.getLastKnownPositionAsync();
         if (lastKnown) {
-           setLocation(lastKnown);
-           hasLocation = true;
-           // Don't set lastFetched yet, wait for fresh
-           // But update UI immediately
-           // reverse geocode optional here for speed
+          setLocation(lastKnown);
+          hasLocationRef.current = true;
+          setHasAttemptedLocation(true);
         }
-      } catch (e) {
-        // Ignore last known error
+      } catch {
+        // ignore
       }
 
-      // 2. Fetch Fresh Location
-      let loc = await Location.getCurrentPositionAsync({});
+      const loc = await withTimeout(
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        GPS_TIMEOUT_MS,
+      );
+
       setLocation(loc);
-      hasLocation = true;
-      setLastFetched(Date.now());
+      hasLocationRef.current = true;
+      lastFetchedRef.current = Date.now();
 
-      let address = await Location.reverseGeocodeAsync(loc.coords);
-      if (address[0]) {
-            const city = address[0].city || address[0].region || "Unknown City";
-            const country = address[0].isoCountryCode || "";
-            setLocationName(`${city}, ${country}`);
-      } else {
-            setLocationName("Current Location");
+      let name = "Current Location";
+      try {
+        const address = await withTimeout(
+          Location.reverseGeocodeAsync(loc.coords),
+          2500,
+        );
+        if (address[0]) {
+          const city = address[0].city || address[0].region || "Unknown City";
+          const country = address[0].isoCountryCode || "";
+          name = `${city}, ${country}`;
+        }
+      } catch {
+        // keep generic name
       }
 
+      setLocationName(name);
+      await writeCache({
+        location: loc,
+        locationName: name,
+        savedAt: lastFetchedRef.current,
+      });
     } catch (e) {
-      console.log("Error fetching location", e);
-      // If we failed to get current, but have last known (or existing state), preserve it
-      if (!hasLocation && !location) {
-          setLocationName("Location Unavailable");
+      if (__DEV__) console.log("Error fetching location", e);
+      if (!hasLocationRef.current) {
+        setLocationName("Location Unavailable");
       }
     } finally {
       setIsLocating(false);
       setHasAttemptedLocation(true);
     }
-  };
-
-  // Initial fetch on mount
-  useEffect(() => {
-    refreshLocation();
   }, []);
 
+  // Start only after auth finishes so SecureStore isn't contended during splash
+  useEffect(() => {
+    if (authLoading) return;
+
+    let mounted = true;
+
+    const boot = async () => {
+      const cached = await readCache();
+      if (!mounted) return;
+
+      if (cached?.location) {
+        setLocation(cached.location);
+        setLocationName(cached.locationName || "Current Location");
+        lastFetchedRef.current = cached.savedAt || 0;
+        hasLocationRef.current = true;
+        setHasAttemptedLocation(true);
+        setIsLocating(false);
+
+        const age = Date.now() - (cached.savedAt || 0);
+        if (age < CACHE_DURATION) {
+          return; // fresh enough — skip GPS on launch
+        }
+      }
+
+      // Defer GPS so home can paint first
+      setTimeout(() => {
+        if (mounted) void refreshLocation(false);
+      }, 300);
+    };
+
+    boot();
+    return () => {
+      mounted = false;
+    };
+  }, [authLoading, refreshLocation]);
+
   return (
-    <LocationContext.Provider value={{
-      location,
-      locationName,
-      isLocating,
-      hasAttemptedLocation,
-      permissionGranted,
-      refreshLocation
-    }}>
+    <LocationContext.Provider
+      value={{
+        location,
+        locationName,
+        isLocating,
+        hasAttemptedLocation,
+        permissionGranted,
+        refreshLocation,
+      }}
+    >
       {children}
     </LocationContext.Provider>
   );

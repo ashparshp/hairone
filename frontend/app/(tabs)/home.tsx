@@ -79,28 +79,28 @@ export default function HomeScreen() {
     };
   });
 
-  // Removed local location logic in favor of Context
-  useEffect(() => {
-    refreshLocation(); // Utilizes context caching
-  }, []);
-
   // Focus / location / filters — not search/category (those use the debounce effect below)
   useFocusEffect(
     useCallback(() => {
       fetchShops(true);
-    }, [location, distanceFilter, genderFilter, hasAttemptedLocation])
+    }, [location, distanceFilter, genderFilter])
   );
+
+  // First paint: load shops immediately (location attaches when ready)
+  useEffect(() => {
+    fetchShops(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const shops = rawShops;
 
   useEffect(() => {
       const delayDebounceFn = setTimeout(() => {
-        if (!hasAttemptedLocation) return;
         fetchShops(true);
       }, 500);
 
       return () => clearTimeout(delayDebounceFn);
-  }, [searchText, activeCategory, hasAttemptedLocation]);
+  }, [searchText, activeCategory]);
 
   const toggleFavorite = async (shopId: string) => {
     if (!user) return;
@@ -116,9 +116,7 @@ export default function HomeScreen() {
   };
 
   const fetchShops = async (silent = false) => {
-    // Only fetch if we have finished the initial location attempt
-    if (!hasAttemptedLocation) return;
-
+    // Don't block home on GPS — fetch immediately; attach coords when available
     const seq = ++fetchSeq.current;
     if (!silent) setLoading(true);
     try {

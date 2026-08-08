@@ -3,13 +3,22 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { useRouter, useSegments } from 'expo-router';
 import { User } from '../types';
-import api, { setupAuthInterceptor, resetUnauthorizedGate } from '../services/api';
+import api, {
+  setupAuthInterceptor,
+  resetUnauthorizedGate,
+  setApiAuthToken,
+} from '../services/api';
 import {
   getOnboardingSkipped,
   getUserId,
   needsProfileOnboarding,
   setOnboardingSkipped,
 } from '../utils/onboarding';
+import {
+  clearSessionCache,
+  readSessionCache,
+  writeSessionCache,
+} from '../utils/sessionCache';
 
 interface AuthContextType {
   user: User | null;
@@ -34,51 +43,127 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const segments = useSegments();
 
-  // 1. Load User on Startup
+  // 1. One SecureStore read for session → hide splash ASAP. Refresh /me in background.
   useEffect(() => {
+    const clearSession = async () => {
+      setApiAuthToken(null);
+      await clearSessionCache();
+      setToken(null);
+      setUser(null);
+    };
+
+    const persistSession = async (
+      nextToken: string,
+      nextUser: any,
+      onboardingSkipped?: boolean,
+    ) => {
+      await writeSessionCache({
+        token: nextToken,
+        user: nextUser,
+        onboardingSkipped,
+      });
+    };
+
+    const refreshMeInBackground = (
+      activeToken: string,
+      onboardingSkipped?: boolean,
+    ) => {
+      void api
+        .get('/auth/me', { timeout: 4000 })
+        .then(async (res) => {
+          if (!res.data) return;
+          setUser(res.data);
+          await persistSession(activeToken, res.data, onboardingSkipped);
+        })
+        .catch(async (err) => {
+          const status = err?.response?.status;
+          if (status === 401 || status === 403) {
+            await clearSession();
+          } else if (__DEV__) {
+            console.log(
+              'Background /auth/me failed; keeping cached session',
+              err?.message,
+            );
+          }
+        });
+    };
+
     const loadUser = async () => {
       try {
-        let storedToken, storedUser;
+        // Fast path: single session blob
+        const session = await readSessionCache();
+        if (session) {
+          setApiAuthToken(session.token);
+          setToken(session.token);
+          setUser(session.user);
+          setOnboardingDismissed(Boolean(session.onboardingSkipped));
+          setOnboardingCheckDone(true);
+          setIsLoading(false);
+          refreshMeInBackground(session.token, session.onboardingSkipped);
+          return;
+        }
 
+        // Legacy migration: token + user as separate keys (parallel)
+        let storedToken: string | null = null;
+        let storedUser: string | null = null;
         if (Platform.OS === 'web') {
-           storedToken = localStorage.getItem('token');
-           storedUser = localStorage.getItem('user');
+          storedToken = localStorage.getItem('token');
+          storedUser = localStorage.getItem('user');
         } else {
-           storedToken = await SecureStore.getItemAsync('token');
-           storedUser = await SecureStore.getItemAsync('user');
+          [storedToken, storedUser] = await Promise.all([
+            SecureStore.getItemAsync('token'),
+            SecureStore.getItemAsync('user'),
+          ]);
+        }
+
+        if (storedToken && storedUser) {
+          try {
+            const parsed = JSON.parse(storedUser);
+            const userId = getUserId(parsed);
+            const skipped = userId
+              ? await getOnboardingSkipped(userId)
+              : false;
+
+            setApiAuthToken(storedToken);
+            setToken(storedToken);
+            setUser(parsed);
+            setOnboardingDismissed(skipped);
+            setOnboardingCheckDone(true);
+            setIsLoading(false);
+
+            void persistSession(storedToken, parsed, skipped);
+            refreshMeInBackground(storedToken, skipped);
+            return;
+          } catch {
+            // fall through
+          }
         }
 
         if (storedToken) {
+          // No cached user — short network fetch only in this rare case
+          setApiAuthToken(storedToken);
           setToken(storedToken);
           try {
-            const res = await api.get('/auth/me');
+            const res = await api.get('/auth/me', { timeout: 3500 });
+            const userId = getUserId(res.data);
+            const skipped = userId
+              ? await getOnboardingSkipped(userId)
+              : false;
             setUser(res.data);
-            const serialized = JSON.stringify(res.data);
-            if (Platform.OS === 'web') {
-              localStorage.setItem('user', serialized);
-            } else {
-              await SecureStore.setItemAsync('user', serialized);
-            }
+            setOnboardingDismissed(skipped);
+            await persistSession(storedToken, res.data, skipped);
           } catch {
-            if (Platform.OS === 'web') {
-              localStorage.removeItem('token');
-              localStorage.removeItem('user');
-            } else {
-              await SecureStore.deleteItemAsync('token');
-              await SecureStore.deleteItemAsync('user');
-            }
-            setToken(null);
-            setUser(null);
+            await clearSession();
           }
-        } else if (storedUser) {
-          if (Platform.OS === 'web') {
-            localStorage.removeItem('user');
-          } else {
-            await SecureStore.deleteItemAsync('user');
-          }
+          setOnboardingCheckDone(true);
+          setIsLoading(false);
+          return;
         }
+
+        setOnboardingCheckDone(true);
       } catch (e) {
-        console.error("Failed to load user session", e);
+        console.error('Failed to load user session', e);
+        setOnboardingCheckDone(true);
       } finally {
         setIsLoading(false);
       }
@@ -96,7 +181,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let mounted = true;
-    setOnboardingCheckDone(false);
+    // Do not flip onboardingCheckDone to false here — that re-blocked navigation
+    // after the fast cache hydrate and felt like a second splash.
     getOnboardingSkipped(userId).then((skipped) => {
       if (mounted) {
         setOnboardingDismissed((current) => current || skipped);
@@ -116,10 +202,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setOnboardingDismissed(true);
     try {
       await setOnboardingSkipped(userId);
+      if (token && user) {
+        await writeSessionCache({
+          token,
+          user,
+          onboardingSkipped: true,
+        });
+      }
     } catch (e) {
       console.log('Failed to persist onboarding skip', e);
     }
-  }, [user]);
+  }, [user, token]);
 
   const needsOnboarding = needsProfileOnboarding(user, onboardingDismissed);
 
@@ -162,20 +255,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // 3. Login Function (Saves to Storage)
   const login = React.useCallback(async (newToken: string, newUser: any) => {
     resetUnauthorizedGate();
+    setApiAuthToken(newToken);
     setToken(newToken);
     setUser(newUser);
-    
-    if (Platform.OS === 'web') {
-      localStorage.setItem('token', newToken);
-      localStorage.setItem('user', JSON.stringify(newUser));
-    } else {
-      await SecureStore.setItemAsync('token', newToken);
-      await SecureStore.setItemAsync('user', JSON.stringify(newUser));
-    }
+    setOnboardingCheckDone(true);
+
+    const userId = getUserId(newUser);
+    const skipped = userId ? await getOnboardingSkipped(userId) : false;
+    setOnboardingDismissed(skipped);
+    await writeSessionCache({
+      token: newToken,
+      user: newUser,
+      onboardingSkipped: skipped,
+    });
   }, []);
 
   // 4. Logout — clear session first so we don't sit on a blank transition
   const logout = React.useCallback(() => {
+    setApiAuthToken(null);
     setToken(null);
     setUser(null);
 
@@ -195,13 +292,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        if (Platform.OS === 'web') {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-        } else {
-          await SecureStore.deleteItemAsync('token');
-          await SecureStore.deleteItemAsync('user');
-        }
+        await clearSessionCache();
       } catch (e) {
         console.log('Failed to clear local session storage', e);
       }
@@ -216,18 +307,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUser = React.useCallback(async () => {
     try {
       const res = await api.get('/auth/me');
-      if (res.data) {
+      if (res.data && token) {
         setUser(res.data);
-        if (Platform.OS === 'web') {
-           localStorage.setItem('user', JSON.stringify(res.data));
-        } else {
-           await SecureStore.setItemAsync('user', JSON.stringify(res.data));
-        }
+        await writeSessionCache({
+          token,
+          user: res.data,
+          onboardingSkipped: onboardingDismissed,
+        });
       }
     } catch (e) {
       console.log('Failed to refresh user', e);
     }
-  }, []);
+  }, [token, onboardingDismissed]);
 
   const value = React.useMemo(() => ({
     user,

@@ -23,6 +23,8 @@ const api = axios.create({
 let logoutCallback: (() => void) | null = null;
 /** Single-flight gate so parallel 401s don't spam Session Expired alerts. */
 let handlingUnauthorized = false;
+/** Avoid SecureStore on every request — major startup/API latency win. */
+let memoryToken: string | null = null;
 
 export const setupAuthInterceptor = (callback: () => void) => {
   logoutCallback = callback;
@@ -33,16 +35,25 @@ export const resetUnauthorizedGate = () => {
   handlingUnauthorized = false;
 };
 
+export const setApiAuthToken = (token: string | null) => {
+  memoryToken = token;
+};
+
 const isPublicAuthUrl = (url = "") =>
   /\/auth\/(send-otp|verify-otp|logout)/i.test(url);
 
 const clearLocalSession = async () => {
+  memoryToken = null;
   if (Platform.OS === "web") {
     localStorage.removeItem("token");
     localStorage.removeItem("user");
+    localStorage.removeItem("hairone_session_v1");
   } else {
-    await SecureStore.deleteItemAsync("token");
-    await SecureStore.deleteItemAsync("user");
+    await Promise.all([
+      SecureStore.deleteItemAsync("token"),
+      SecureStore.deleteItemAsync("user"),
+      SecureStore.deleteItemAsync("hairone_session_v1"),
+    ]);
   }
 };
 
@@ -61,11 +72,14 @@ api.interceptors.request.use(
       ? PAYMENT_TIMEOUT_MS
       : DEFAULT_TIMEOUT_MS;
 
-    let token: string | null = null;
-    if (Platform.OS === "web") {
-      token = localStorage.getItem("token");
-    } else {
-      token = await SecureStore.getItemAsync("token");
+    let token = memoryToken;
+    if (!token) {
+      if (Platform.OS === "web") {
+        token = localStorage.getItem("token");
+      } else {
+        token = await SecureStore.getItemAsync("token");
+      }
+      if (token) memoryToken = token;
     }
 
     if (token) {
