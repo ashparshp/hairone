@@ -47,12 +47,14 @@ export default function LoginScreen() {
   }, [otp, step]);
 
   const handlePhoneChange = (text: string) => {
-    const normalized = normalizeIndianPhone(text);
-    if (normalized) {
-      setPhone(normalized);
-      return;
+    let digits = text.replace(/\D/g, "");
+    // +91 is already shown — strip country/trunk prefix from paste, keep 10 digits.
+    if (digits.length >= 12 && digits.startsWith("91")) {
+      digits = digits.slice(2);
+    } else if (digits.length >= 11 && digits.startsWith("0")) {
+      digits = digits.slice(1);
     }
-    setPhone(text.replace(/\D/g, "").slice(0, 12));
+    setPhone(digits.slice(0, 10));
   };
 
   const handleSendOtp = async () => {

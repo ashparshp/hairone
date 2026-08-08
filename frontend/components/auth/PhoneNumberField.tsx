@@ -40,7 +40,7 @@ export default function PhoneNumberField({
         keyboardType="phone-pad"
         value={value}
         onChangeText={onChangeText}
-        maxLength={13}
+        maxLength={10}
         editable={editable}
         autoFocus={autoFocus}
         returnKeyType="done"
