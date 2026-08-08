@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -61,7 +61,8 @@ export default function ProfileScreen() {
   const [avatar, setAvatar] = useState(user?.avatar || null);
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const logoutResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setOwnerName(user?.name || "");
@@ -143,10 +144,26 @@ export default function ProfileScreen() {
     user?.myShopId,
   ]);
 
+  useEffect(() => {
+    return () => {
+      if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
+    };
+  }, []);
+
+  const askLogout = () => {
+    setConfirmLogout(true);
+    if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
+    logoutResetTimer.current = setTimeout(() => setConfirmLogout(false), 4000);
+  };
+
+  const cancelLogout = () => {
+    setConfirmLogout(false);
+    if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
+  };
+
   const handleLogout = () => {
-    setLogoutModalVisible(false);
+    setConfirmLogout(false);
     logout();
-    showToast("Logged out successfully", "success");
   };
 
   const handleApply = async () => {
@@ -638,12 +655,43 @@ export default function ProfileScreen() {
           label="Help & Support"
           onPress={() => router.push("/support")}
         />
-        <MenuItem
-          icon={LogOut}
-          label="Log Out"
-          destructive
-          onPress={() => setLogoutModalVisible(true)}
-        />
+        {confirmLogout ? (
+          <View style={styles.logoutConfirmRow}>
+            <TouchableOpacity
+              style={[
+                styles.logoutConfirmBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={cancelLogout}
+              activeOpacity={0.85}
+            >
+              <Text style={{ color: colors.text, fontWeight: "700" }}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.logoutConfirmBtn,
+                { backgroundColor: colors.statusDanger },
+              ]}
+              onPress={handleLogout}
+              activeOpacity={0.85}
+            >
+              <LogOut size={18} color={colors.actionOnDanger} />
+              <Text
+                style={{ color: colors.actionOnDanger, fontWeight: "700" }}
+              >
+                Confirm
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <MenuItem icon={LogOut} label="Log Out" destructive onPress={askLogout} />
+        )}
       </View>
       <Text style={[styles.versionText, { color: colors.textMuted }]}>
         Version {Constants.expoConfig?.version ?? "—"}
@@ -797,61 +845,6 @@ export default function ProfileScreen() {
         </View>
       </Modal>
 
-      {/* Custom Logout Modal */}
-      <Modal visible={logoutModalVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <FadeInView
-            style={{
-              ...styles.alertContent,
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            }}
-          >
-            <Text
-              style={[styles.modalTitle, { color: colors.text, fontSize: 18 }]}
-            >
-              Sign out?
-            </Text>
-            <Text
-              style={{
-                color: colors.textMuted,
-                textAlign: "center",
-                marginVertical: 16,
-              }}
-            >
-              You will need to sign in again to access your account.
-            </Text>
-            <View style={{ flexDirection: "row", gap: 12, width: "100%" }}>
-              <TouchableOpacity
-                style={[
-                  styles.alertBtnSecondary,
-                  {
-                    backgroundColor: "transparent",
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                  },
-                ]}
-                onPress={() => setLogoutModalVisible(false)}
-              >
-                <Text style={{ color: colors.text, fontWeight: "600" }}>
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.alertBtnDestructive,
-                  { backgroundColor: "#ef4444", borderWidth: 0 },
-                ]}
-                onPress={handleLogout}
-              >
-                <Text style={{ color: "white", fontWeight: "bold" }}>
-                  Log Out
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </FadeInView>
-        </View>
-      </Modal>
     </ScrollView>
   );
 }
@@ -1042,34 +1035,18 @@ const styles = StyleSheet.create({
     borderRadius: 15,
   },
 
-  // Logout Alert
-  alertContent: {
-    padding: 24,
-    borderRadius: 24,
-    alignItems: "center",
-    borderWidth: 1,
+  logoutConfirmRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 8,
   },
-  alertIconBox: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+  logoutConfirmBtn: {
+    flex: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 8,
-  },
-  alertBtnSecondary: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  alertBtnDestructive: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: "rgba(239, 68, 68, 0.1)",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.3)",
+    gap: 8,
+    paddingVertical: 16,
+    borderRadius: 16,
   },
 });

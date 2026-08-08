@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -29,6 +29,25 @@ export default function AdminMenu() {
   const { colors, theme, toggleTheme } = useTheme();
   const { logout } = useAuth();
   const router = useRouter();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+    };
+  }, []);
+
+  const askLogout = () => {
+    setConfirmLogout(true);
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setConfirmLogout(false), 4000);
+  };
+
+  const cancelLogout = () => {
+    setConfirmLogout(false);
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+  };
 
   const menuItems = [
     {
@@ -108,15 +127,55 @@ export default function AdminMenu() {
           </View>
         </View>
 
-        <TouchableOpacity
-          style={[styles.logoutBtn, { backgroundColor: colors.statusDanger }]}
-          onPress={logout}
-        >
-          <LogOut size={18} color={colors.actionOnDanger} />
-          <Text style={[styles.logoutText, { color: colors.actionOnDanger }]}>
-            Log out
-          </Text>
-        </TouchableOpacity>
+        {confirmLogout ? (
+          <View style={styles.logoutConfirm}>
+            <TouchableOpacity
+              style={[
+                styles.logoutHalf,
+                {
+                  backgroundColor: colors.surfaceSoft,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={cancelLogout}
+              activeOpacity={0.85}
+            >
+              <Text style={[styles.logoutText, { color: colors.text }]}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.logoutHalf,
+                { backgroundColor: colors.statusDanger },
+              ]}
+              onPress={logout}
+              activeOpacity={0.85}
+            >
+              <LogOut size={18} color={colors.actionOnDanger} />
+              <Text
+                style={[styles.logoutText, { color: colors.actionOnDanger }]}
+              >
+                Confirm
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={[
+              styles.logoutBtn,
+              { backgroundColor: colors.statusDanger },
+            ]}
+            onPress={askLogout}
+            activeOpacity={0.85}
+          >
+            <LogOut size={18} color={colors.actionOnDanger} />
+            <Text style={[styles.logoutText, { color: colors.actionOnDanger }]}>
+              Log out
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
     </AdminScreen>
   );
@@ -155,6 +214,20 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.round.lg,
     gap: Spacing.sm,
     marginTop: Spacing.sm,
+  },
+  logoutConfirm: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  logoutHalf: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.lg,
+    borderRadius: Spacing.round.lg,
+    gap: Spacing.sm,
   },
   logoutText: {
     fontWeight: "700",
