@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   btn: {
-    marginTop: Spacing.xxl + Spacing.md,
+    marginTop: Spacing.lg,
     minHeight: 54,
     borderRadius: 999,
     alignItems: "center",

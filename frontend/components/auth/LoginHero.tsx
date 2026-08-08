@@ -20,12 +20,17 @@ export default function LoginHero({ children, sheetColor }: LoginHeroProps) {
 
   const gradient = (
     isDark
-      ? ["#3F3F46", "#52525B", "#27272A"]
-      : ["#9CA3AF", "#6B7280", "#52525B"]
+      ? ["#27272A", "#3F3F46", "#18181B"]
+      : ["#6B7280", "#52525B", "#3F3F46"]
   ) as [string, string, ...string[]];
 
   return (
-    <View style={[styles.wrap, { height: heroHeight + 40, backgroundColor: sheetColor }]}>
+    <View
+      style={[
+        styles.wrap,
+        { height: heroHeight + 56, backgroundColor: sheetColor },
+      ]}
+    >
       {/* Extend past the wave start so no hairline seam shows */}
       <LinearGradient
         colors={gradient}
@@ -33,7 +38,7 @@ export default function LoginHero({ children, sheetColor }: LoginHeroProps) {
         end={{ x: 1, y: 1 }}
         style={[
           styles.hero,
-          { height: heroHeight + 4, paddingTop: insets.top },
+          { height: heroHeight + 12, paddingTop: insets.top },
         ]}
       >
         <View style={styles.heroContent}>{children}</View>
@@ -41,13 +46,13 @@ export default function LoginHero({ children, sheetColor }: LoginHeroProps) {
 
       <Svg
         width="100%"
-        height={88}
-        viewBox="0 0 390 88"
+        height={110}
+        viewBox="0 0 390 110"
         preserveAspectRatio="none"
-        style={[styles.wave, { top: heroHeight - 56 }]}
+        style={[styles.wave, { top: heroHeight - 72 }]}
       >
         <Path
-          d="M0 52 C 80 52 110 18 195 18 C 280 18 310 52 390 52 L390 88 L0 88 Z"
+          d="M0 58 C 48 20 78 96 130 58 C 175 26 205 90 250 52 C 295 18 330 88 390 48 L390 110 L0 110 Z"
           fill={sheetColor}
         />
       </Svg>
@@ -70,7 +75,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
-    paddingBottom: 36,
+    paddingBottom: 48,
     zIndex: 1,
   },
   wave: {
