@@ -9,41 +9,21 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
-import { useAuth } from "../../../context/AuthContext";
 import api from "../../../services/api";
 import { FadeInView } from "../../../components/AnimatedViews";
-import { UserAvatar } from "../../../components/UserAvatar";
+import Logo from "../../../components/Logo";
 import {
-  DollarSign,
-  ShoppingBag,
-  Users,
-  CheckCircle2,
-} from "lucide-react-native";
+  AdminScreen,
+  AdminSectionLabel,
+} from "../../../components/admin/AdminUI";
+import { ChevronRight, DollarSign } from "lucide-react-native";
+import { Spacing } from "../../../constants/Spacing";
 
 export default function AdminHome() {
   const { colors } = useTheme();
-  const { user } = useAuth();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
-
-  const quickActions = [
-    {
-      title: "Review Approvals",
-      subtitle: "Approve or reject owner applications",
-      route: "/admin/(tabs)/approvals",
-    },
-    {
-      title: "Manage Shops",
-      subtitle: "Suspend, reactivate, and inspect shops",
-      route: "/admin/(tabs)/shops",
-    },
-    {
-      title: "Support Inbox",
-      subtitle: "Handle customer and owner tickets",
-      route: "/admin/(tabs)/support",
-    },
-  ];
 
   useEffect(() => {
     fetchStats();
@@ -60,262 +40,169 @@ export default function AdminHome() {
     }
   };
 
-  const renderStats = () => {
-    if (!stats) return null;
-    return (
-      <View style={styles.statsGrid}>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.iconBg}>
-            <CheckCircle2 size={24} color={colors.text} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.text }]}>
-            {stats.totalBookings}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Total Bookings
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View
-            style={[
-              styles.iconBg,
-              { backgroundColor: colors.statusSuccessSoft },
-            ]}
-          >
-            <DollarSign size={24} color={colors.statusSuccess} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.statusSuccess }]}>
-            ₹{stats.totalRevenue}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Total Revenue
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.iconBg}>
-            <ShoppingBag size={24} color={colors.text} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.text }]}>
-            {stats.shops}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Active Shops
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.iconBg}>
-            <Users size={24} color={colors.text} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.text }]}>
-            {stats.owners}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Owners
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.iconBg}>
-            <Users size={24} color={colors.text} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.text }]}>
-            {stats.users}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Customers
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.iconBg}>
-            <CheckCircle2 size={24} color={colors.text} />
-          </View>
-          <Text style={[styles.statVal, { color: colors.text }]}>
-            {stats.completedBookings}
-          </Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>
-            Completed
-          </Text>
-        </View>
-      </View>
-    );
-  };
+  const metrics = stats
+    ? [
+        { label: "Revenue", value: `₹${stats.totalRevenue}` },
+        { label: "Bookings", value: String(stats.totalBookings ?? 0) },
+        { label: "Shops", value: String(stats.shops ?? 0) },
+        { label: "Customers", value: String(stats.users ?? 0) },
+      ]
+    : [];
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={[styles.title, { color: colors.text }]}>
-            Hello, {user?.name}
-          </Text>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Admin command center for operations and finance.
-          </Text>
-        </View>
-        <UserAvatar uri={user?.avatar} name={user?.name} size={48} />
+    <AdminScreen>
+      <View style={styles.brandHeader}>
+        <Logo width={140} height={54} />
       </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingBottom: 20 }}
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scroll}
       >
-        {/* Finance Link (Quick Access) */}
         <TouchableOpacity
           style={[
-            styles.financeBanner,
-            {
-              backgroundColor: colors.statusSuccessSoft,
-              borderColor: colors.statusSuccessBorder,
-            },
+            styles.financeRow,
+            { backgroundColor: colors.card, borderColor: colors.border },
           ]}
           onPress={() => router.push("/admin/finance")}
+          activeOpacity={0.8}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <View
-              style={{
-                padding: 8,
-                backgroundColor: colors.statusSuccess,
-                borderRadius: 8,
-              }}
-            >
-              <DollarSign size={24} color="#fff" />
-            </View>
-            <View>
-              <Text
-                style={{ color: colors.text, fontWeight: "bold", fontSize: 16 }}
-              >
-                Finance Center
-              </Text>
-              <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                Manage settlements & revenue
-              </Text>
-            </View>
+          <View
+            style={[
+              styles.financeIcon,
+              { backgroundColor: colors.statusSuccessSoft },
+            ]}
+          >
+            <DollarSign size={20} color={colors.statusSuccess} />
           </View>
-          <Text style={{ color: colors.tint, fontWeight: "bold" }}>OPEN</Text>
+          <View style={styles.financeText}>
+            <Text style={[styles.financeTitle, { color: colors.text }]}>
+              Finance
+            </Text>
+            <Text style={[styles.financeSub, { color: colors.textMuted }]}>
+              Settlements & revenue
+            </Text>
+          </View>
+          <ChevronRight size={18} color={colors.textMuted} />
         </TouchableOpacity>
 
-        <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>
-          Quick Actions
-        </Text>
-
-        <View style={styles.quickActionsWrap}>
-          {quickActions.map((action) => (
-            <TouchableOpacity
-              key={action.title}
-              style={[
-                styles.quickActionCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-              onPress={() => router.push(action.route as any)}
-            >
-              <Text style={[styles.quickActionTitle, { color: colors.text }]}>
-                {action.title}
-              </Text>
-              <Text
-                style={[
-                  styles.quickActionSubtitle,
-                  { color: colors.textMuted },
-                ]}
-              >
-                {action.subtitle}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>
-          Analytics
-        </Text>
+        <AdminSectionLabel>Key metrics</AdminSectionLabel>
 
         {loading ? (
-          <ActivityIndicator color={colors.tint} style={{ marginTop: 50 }} />
+          <ActivityIndicator color={colors.tint} style={{ marginTop: 32 }} />
         ) : (
-          <FadeInView>{renderStats()}</FadeInView>
+          <FadeInView>
+            <View style={styles.metricsGrid}>
+              {metrics.map((m) => (
+                <View
+                  key={m.label}
+                  style={[
+                    styles.metricCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <Text
+                    style={[styles.metricValue, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {m.value}
+                  </Text>
+                  <Text
+                    style={[styles.metricLabel, { color: colors.textMuted }]}
+                  >
+                    {m.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {(stats?.owners != null || stats?.completedBookings != null) && (
+              <View
+                style={[
+                  styles.secondaryRow,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
+              >
+                <Text style={[styles.secondaryText, { color: colors.textMuted }]}>
+                  {stats.owners ?? 0} owners · {stats.completedBookings ?? 0}{" "}
+                  completed
+                </Text>
+              </View>
+            )}
+          </FadeInView>
         )}
       </ScrollView>
-    </View>
+    </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, paddingTop: 60 },
-  header: {
+  brandHeader: {
+    alignItems: "flex-start",
+    justifyContent: "center",
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.lg,
+  },
+  scroll: {
+    paddingBottom: Spacing.xxl,
+  },
+  financeRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 24,
-  },
-  title: { fontSize: 28, fontWeight: "bold" },
-  subtitle: { fontSize: 14, marginTop: 4 },
-
-  financeBanner: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: 16,
-    borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 24,
+    borderRadius: Spacing.round.lg,
+    padding: Spacing.lg,
+    marginBottom: Spacing.xxl,
+    gap: Spacing.md,
   },
-
-  sectionHeader: {
-    marginBottom: 12,
-    textTransform: "uppercase",
-    fontSize: 12,
-    letterSpacing: 1,
-    fontWeight: "bold",
-  },
-
-  quickActionsWrap: { gap: 10, marginBottom: 24 },
-  quickActionCard: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  quickActionTitle: { fontSize: 15, fontWeight: "800" },
-  quickActionSubtitle: { fontSize: 12, marginTop: 2 },
-
-  // Stats Grid
-  statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  statCard: { width: "48%", padding: 16, borderRadius: 16, borderWidth: 1 },
-  iconBg: {
+  financeIcon: {
     width: 40,
     height: 40,
-    borderRadius: 10,
-    backgroundColor: "rgba(148, 163, 184, 0.12)",
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
   },
-  statVal: { fontSize: 24, fontWeight: "bold", marginBottom: 4 },
-  statLabel: { fontSize: 12, fontWeight: "600" },
+  financeText: {
+    flex: 1,
+  },
+  financeTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  financeSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  metricsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.md,
+  },
+  metricCard: {
+    width: "47%",
+    flexGrow: 1,
+    borderWidth: 1,
+    borderRadius: Spacing.round.lg,
+    padding: Spacing.lg,
+  },
+  metricValue: {
+    fontSize: 22,
+    fontWeight: "800",
+    marginBottom: 4,
+  },
+  metricLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  secondaryRow: {
+    marginTop: Spacing.lg,
+    borderRadius: Spacing.round.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+  },
+  secondaryText: {
+    fontSize: 13,
+    fontWeight: "500",
+    textAlign: "center",
+  },
 });

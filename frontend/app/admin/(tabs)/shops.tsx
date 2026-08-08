@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -15,9 +15,17 @@ import {
 import { useRouter, useFocusEffect } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../services/api";
-import { Ban, ShoppingBag, ShieldAlert, PlayCircle } from "lucide-react-native";
+import { Ban, PlayCircle, ShieldAlert } from "lucide-react-native";
 import { FadeInView } from "../../../components/AnimatedViews";
 import { RemoteImage } from "../../../components/RemoteImage";
+import {
+  AdminEmptyState,
+  AdminFilterTabs,
+  AdminHeader,
+  AdminScreen,
+  AdminSummaryRow,
+} from "../../../components/admin/AdminUI";
+import { Spacing } from "../../../constants/Spacing";
 
 export default function AdminShops() {
   const { colors } = useTheme();
@@ -26,7 +34,6 @@ export default function AdminShops() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | "active" | "suspended">("all");
 
-  // Suspension Modal
   const [suspendModalVisible, setSuspendModalVisible] = useState(false);
   const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
@@ -92,168 +99,112 @@ export default function AdminShops() {
   });
 
   const renderShop = ({ item, index }: { item: any; index: number }) => (
-    <FadeInView delay={index * 50}>
+    <FadeInView delay={index * 40}>
       <TouchableOpacity
         style={[
           styles.card,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
         onPress={() => router.push(`/admin/shop/${item._id}` as any)}
+        activeOpacity={0.8}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <View style={styles.cardMain}>
           <RemoteImage
             uri={item.image}
-            style={{ width: 50, height: 50, borderRadius: 8 }}
+            style={styles.thumb}
             resizeMode="cover"
           />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.bizName, { color: colors.text }]}>
-              {item.name}
-            </Text>
-            <Text style={[styles.userName, { color: colors.textMuted }]}>
+          <View style={styles.cardBody}>
+            <View style={styles.titleRow}>
+              <Text
+                style={[styles.bizName, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {item.name}
+              </Text>
+              {item.isDisabled ? (
+                <Text
+                  style={[styles.statusTag, { color: colors.statusDanger }]}
+                >
+                  Suspended
+                </Text>
+              ) : null}
+            </View>
+            <Text
+              style={[styles.meta, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
               {item.address}
+            </Text>
+            <Text
+              style={[styles.meta, { color: colors.textMuted }]}
+              numberOfLines={1}
+            >
+              {item.ownerId?.name || "Unknown"}
+              {item.ownerId?.phone ? ` · ${item.ownerId.phone}` : ""}
             </Text>
           </View>
           {item.isDisabled ? (
             <TouchableOpacity
-              style={styles.activateBtn}
+              style={[
+                styles.iconBtn,
+                { backgroundColor: colors.statusSuccessSoft },
+              ]}
               onPress={() => handleReactivate(item._id)}
             >
-              <PlayCircle size={16} color={colors.statusSuccess} />
+              <PlayCircle size={18} color={colors.statusSuccess} />
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
-              style={styles.suspendBtn}
+              style={[
+                styles.iconBtn,
+                { backgroundColor: colors.statusDangerSoft },
+              ]}
               onPress={() => openSuspendModal(item._id)}
             >
-              <Ban size={16} color={colors.statusDanger} />
+              <Ban size={18} color={colors.statusDanger} />
             </TouchableOpacity>
           )}
-        </View>
-        <View
-          style={{
-            marginTop: 12,
-            flexDirection: "row",
-            justifyContent: "space-between",
-          }}
-        >
-          <Text style={{ color: colors.textMuted }}>
-            Owner: {item.ownerId?.name || "Unknown"}
-          </Text>
-          <Text style={{ color: colors.textMuted }}>
-            {item.isDisabled ? (
-              <Text style={{ color: colors.statusDanger, fontWeight: "bold" }}>
-                SUSPENDED
-              </Text>
-            ) : (
-              item.ownerId?.phone
-            )}
-          </Text>
         </View>
       </TouchableOpacity>
     </FadeInView>
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.headerTitle, { color: colors.text }]}>
-        Managed Shops
-      </Text>
-      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        Track partner status and take action with confidence.
-      </Text>
+    <AdminScreen>
+      <AdminHeader title="Shops" subtitle="Manage partner shops" />
 
-      <View style={styles.summaryRow}>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Total
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.text }]}>
-            {shops.length}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Active
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.statusSuccess }]}>
-            {activeCount}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Suspended
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.statusDanger }]}>
-            {suspendedCount}
-          </Text>
-        </View>
-      </View>
+      <AdminSummaryRow
+        items={[
+          { label: "Total", value: shops.length },
+          { label: "Active", value: activeCount, tone: "success" },
+          { label: "Suspended", value: suspendedCount, tone: "danger" },
+        ]}
+      />
 
-      <View style={[styles.filtersRow, { borderColor: colors.tabBarBorder }]}>
-        {[
+      <AdminFilterTabs
+        tabs={[
           { key: "all", label: "All" },
           { key: "active", label: "Active" },
           { key: "suspended", label: "Suspended" },
-        ].map((tab) => (
-          <TouchableOpacity
-            key={tab.key}
-            style={[
-              styles.filterTab,
-              filter === tab.key && {
-                borderBottomColor: colors.tint,
-                borderBottomWidth: 2,
-              },
-            ]}
-            onPress={() => setFilter(tab.key as any)}
-          >
-            <Text
-              style={[
-                styles.filterTabText,
-                { color: filter === tab.key ? colors.tint : colors.textMuted },
-              ]}
-            >
-              {tab.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+        ]}
+        activeKey={filter}
+        onChange={(key) => setFilter(key as typeof filter)}
+      />
 
       {loading ? (
-        <ActivityIndicator color={colors.tint} style={{ marginTop: 50 }} />
+        <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
           data={filteredShops}
           renderItem={renderShop}
           keyExtractor={(item: any) => item._id}
-          contentContainerStyle={{ paddingBottom: 20, paddingTop: 20 }}
-          ListEmptyComponent={
-            <View style={{ alignItems: "center", marginTop: 50, opacity: 0.5 }}>
-              <ShoppingBag size={48} color={colors.textMuted} />
-              <Text style={{ color: colors.textMuted, marginTop: 10 }}>
-                No active shops.
-              </Text>
-            </View>
-          }
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={<AdminEmptyState message="No shops found" />}
         />
       )}
 
-      {/* Suspend Modal */}
       <Modal
         visible={suspendModalVisible}
         transparent
@@ -271,14 +222,14 @@ export default function AdminShops() {
             ]}
           >
             <View style={styles.modalHeader}>
-              <ShieldAlert size={24} color={colors.statusDanger} />
+              <ShieldAlert size={22} color={colors.statusDanger} />
               <Text style={[styles.modalTitle, { color: colors.text }]}>
-                Suspend Shop
+                Suspend shop
               </Text>
             </View>
             <Text style={[styles.modalSub, { color: colors.textMuted }]}>
-              This will hide the shop from users and cancel all upcoming
-              bookings. Action is reversible by re-approving the owner.
+              Hides the shop and cancels upcoming bookings. You can reactivate
+              later.
             </Text>
 
             <TextInput
@@ -305,7 +256,7 @@ export default function AdminShops() {
                 ]}
                 onPress={() => setSuspendModalVisible(false)}
               >
-                <Text style={{ color: colors.text, fontWeight: "bold" }}>
+                <Text style={{ color: colors.text, fontWeight: "700" }}>
                   Cancel
                 </Text>
               </TouchableOpacity>
@@ -317,89 +268,113 @@ export default function AdminShops() {
                 onPress={handleSuspend}
               >
                 <Text
-                  style={[styles.suspendText, { color: colors.actionOnDanger }]}
+                  style={{ color: colors.actionOnDanger, fontWeight: "700" }}
                 >
-                  Confirm Suspension
+                  Suspend
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, paddingTop: 60 },
-  headerTitle: { fontSize: 24, fontWeight: "bold" },
-  subtitle: { fontSize: 13, marginTop: 4, marginBottom: 12 },
-
-  summaryRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
-  summaryCard: {
-    flex: 1,
+  list: {
+    paddingBottom: Spacing.xxl,
+  },
+  card: {
+    padding: Spacing.lg,
+    borderRadius: Spacing.round.lg,
+    marginBottom: Spacing.md,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
   },
-  summaryLabel: { fontSize: 11, fontWeight: "600" },
-  summaryValue: { fontSize: 18, fontWeight: "800", marginTop: 2 },
-
-  filtersRow: {
+  cardMain: {
     flexDirection: "row",
-    borderBottomWidth: 1,
+    alignItems: "center",
+    gap: Spacing.md,
+  },
+  thumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+  },
+  cardBody: {
+    flex: 1,
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  bizName: {
+    fontWeight: "700",
+    fontSize: 16,
+    flexShrink: 1,
+  },
+  statusTag: {
+    fontSize: 10,
+    fontWeight: "800",
+    textTransform: "uppercase",
+  },
+  meta: {
+    fontSize: 12,
     marginTop: 2,
-    marginBottom: 8,
   },
-  filterTab: { flex: 1, alignItems: "center", paddingVertical: 10 },
-  filterTabText: { fontSize: 13, fontWeight: "700" },
-
-  card: { padding: 16, borderRadius: 16, marginBottom: 12, borderWidth: 1 },
-  bizName: { fontWeight: "bold", fontSize: 18 },
-  userName: { fontSize: 14, marginTop: 2 },
-  suspendBtn: {
-    padding: 8,
-    backgroundColor: "rgba(239, 68, 68, 0.12)",
-    borderRadius: 8,
+  iconBtn: {
+    padding: 10,
+    borderRadius: 10,
   },
-  activateBtn: {
-    padding: 8,
-    backgroundColor: "rgba(16, 185, 129, 0.12)",
-    borderRadius: 8,
-  },
-
-  // Modal
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.8)",
+    backgroundColor: "rgba(0,0,0,0.75)",
     justifyContent: "center",
-    padding: 20,
+    padding: Spacing.xl,
   },
-  modalContent: { borderRadius: 16, padding: 20, borderWidth: 1 },
+  modalContent: {
+    borderRadius: Spacing.round.xl,
+    padding: Spacing.xl,
+    borderWidth: 1,
+  },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    marginBottom: 12,
+    marginBottom: Spacing.md,
   },
-  modalTitle: { fontSize: 20, fontWeight: "bold" },
-  modalSub: { fontSize: 14, marginBottom: 20, lineHeight: 20 },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  modalSub: {
+    fontSize: 13,
+    marginBottom: Spacing.lg,
+    lineHeight: 19,
+  },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    height: 100,
+    borderRadius: Spacing.round.md,
+    padding: Spacing.md,
+    height: 96,
     textAlignVertical: "top",
-    marginBottom: 20,
+    marginBottom: Spacing.lg,
   },
-  modalActions: { flexDirection: "row", gap: 12 },
-  cancelBtn: { flex: 1, padding: 14, alignItems: "center", borderRadius: 10 },
+  modalActions: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  cancelBtn: {
+    flex: 1,
+    padding: 14,
+    alignItems: "center",
+    borderRadius: Spacing.round.md,
+  },
   confirmSuspendBtn: {
     flex: 1,
     padding: 14,
     alignItems: "center",
-    borderRadius: 10,
+    borderRadius: Spacing.round.md,
   },
-  suspendText: { fontWeight: "bold" },
 });

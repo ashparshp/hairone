@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -11,8 +11,16 @@ import {
 import { useFocusEffect } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
 import api from "../../../services/api";
-import { Check, X, ShieldAlert } from "lucide-react-native";
+import { Check, X } from "lucide-react-native";
 import { FadeInView } from "../../../components/AnimatedViews";
+import {
+  AdminEmptyState,
+  AdminFilterTabs,
+  AdminHeader,
+  AdminScreen,
+  AdminSummaryRow,
+} from "../../../components/admin/AdminUI";
+import { Spacing } from "../../../constants/Spacing";
 
 export default function AdminApprovals() {
   const { colors } = useTheme();
@@ -23,14 +31,7 @@ export default function AdminApprovals() {
   const pendingCount = applicants.filter(
     (item: any) => item.applicationStatus === "pending",
   ).length;
-  const approvedCount = applicants.filter(
-    (item: any) => item.applicationStatus === "approved",
-  ).length;
-  const rejectedCount = applicants.filter(
-    (item: any) => item.applicationStatus === "rejected",
-  ).length;
 
-  // Refresh data when tab is focused or activeTab changes
   useFocusEffect(
     React.useCallback(() => {
       fetchData();
@@ -60,7 +61,7 @@ export default function AdminApprovals() {
     try {
       await api.post("/admin/process", { userId, action });
       Alert.alert("Success", `User ${action}d successfully.`);
-      fetchData(); // Refresh list
+      fetchData();
     } catch (e) {
       Alert.alert("Error", "Action failed");
     }
@@ -76,40 +77,40 @@ export default function AdminApprovals() {
           : colors.statusWarning;
 
     return (
-      <FadeInView delay={index * 50}>
+      <FadeInView delay={index * 40}>
         <View
           style={[
             styles.card,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              marginBottom: 12,
-            }}
-          >
-            <View>
+          <View style={styles.cardTop}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
               <Text style={[styles.bizName, { color: colors.text }]}>
                 {item.businessName || "Untitled Shop"}
               </Text>
-              <Text style={[styles.userName, { color: colors.textMuted }]}>
-                {item.name || "Unknown Owner"} • {item.phone}
+              <Text style={[styles.meta, { color: colors.textMuted }]}>
+                {item.name || "Unknown"} · {item.phone}
               </Text>
             </View>
             <View
-              style={[styles.badge, { backgroundColor: `${statusColor}20` }]}
+              style={[
+                styles.badge,
+                {
+                  backgroundColor:
+                    item.applicationStatus === "approved"
+                      ? colors.statusSuccessSoft
+                      : item.applicationStatus === "rejected"
+                        ? colors.statusDangerSoft
+                        : colors.surfaceSoft,
+                },
+              ]}
             >
               <Text style={[styles.badgeText, { color: statusColor }]}>
-                {item.applicationStatus.toUpperCase()}
+                {item.applicationStatus}
               </Text>
             </View>
           </View>
-
-          <Text style={[styles.sub, { color: colors.textMuted }]}>
-            Requested role: Shop Partner
-          </Text>
 
           {isPending && (
             <View style={styles.actionRow}>
@@ -125,9 +126,9 @@ export default function AdminApprovals() {
               >
                 <X size={16} color={colors.statusDanger} />
                 <Text
-                  style={[styles.rejectText, { color: colors.statusDanger }]}
+                  style={[styles.btnLabel, { color: colors.statusDanger }]}
                 >
-                  Reject Request
+                  Reject
                 </Text>
               </TouchableOpacity>
 
@@ -138,11 +139,11 @@ export default function AdminApprovals() {
                 <Check size={16} color={colors.actionPrimaryText} />
                 <Text
                   style={[
-                    styles.approveText,
+                    styles.btnLabel,
                     { color: colors.actionPrimaryText },
                   ]}
                 >
-                  Approve Owner
+                  Approve
                 </Text>
               </TouchableOpacity>
             </View>
@@ -153,191 +154,106 @@ export default function AdminApprovals() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.headerTitle, { color: colors.text }]}>
-        Partner Applications
-      </Text>
-      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        Validate requests quickly and keep onboarding quality high.
-      </Text>
+    <AdminScreen>
+      <AdminHeader title="Approvals" subtitle="Partner applications" />
 
-      <View style={styles.summaryRow}>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Total
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.text }]}>
-            {applicants.length}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
-            Pending
-          </Text>
-          <Text style={[styles.summaryValue, { color: colors.statusWarning }]}>
-            {pendingCount}
-          </Text>
-        </View>
-      </View>
+      <AdminSummaryRow
+        items={[
+          { label: "Shown", value: applicants.length },
+          {
+            label: "Pending",
+            value: pendingCount,
+            tone: "warning",
+          },
+        ]}
+      />
 
-      {activeTab === "history" && (
-        <View
-          style={[
-            styles.historyLegend,
-            { backgroundColor: colors.surfaceSoft, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.legendItem, { color: colors.statusSuccess }]}>
-            Approved: {approvedCount}
-          </Text>
-          <Text style={[styles.legendItem, { color: colors.statusDanger }]}>
-            Rejected: {rejectedCount}
-          </Text>
-        </View>
-      )}
-
-      {/* Tabs */}
-      <View style={[styles.tabs, { borderColor: colors.tabBarBorder }]}>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === "pending" && {
-              borderBottomColor: colors.tint,
-              borderBottomWidth: 2,
-            },
-          ]}
-          onPress={() => setActiveTab("pending")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              {
-                color: activeTab === "pending" ? colors.tint : colors.textMuted,
-              },
-            ]}
-          >
-            Pending ({pendingCount})
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === "history" && {
-              borderBottomColor: colors.tint,
-              borderBottomWidth: 2,
-            },
-          ]}
-          onPress={() => setActiveTab("history")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              {
-                color: activeTab === "history" ? colors.tint : colors.textMuted,
-              },
-            ]}
-          >
-            History
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <AdminFilterTabs
+        tabs={[
+          { key: "pending", label: `Pending` },
+          { key: "history", label: "History" },
+        ]}
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as "pending" | "history")}
+      />
 
       {loading ? (
-        <ActivityIndicator color={colors.tint} style={{ marginTop: 50 }} />
+        <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
           data={applicants}
           renderItem={renderApplicant}
           keyExtractor={(item: any) => item._id}
-          contentContainerStyle={{ paddingBottom: 20, paddingTop: 20 }}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            <View style={{ alignItems: "center", marginTop: 50, opacity: 0.5 }}>
-              <ShieldAlert size={48} color={colors.textMuted} />
-              <Text style={{ color: colors.textMuted, marginTop: 10 }}>
-                No requests found.
-              </Text>
-            </View>
+            <AdminEmptyState message="No applications found" />
           }
         />
       )}
-    </View>
+    </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, paddingTop: 60 },
-  headerTitle: { fontSize: 24, fontWeight: "bold" },
-  subtitle: { fontSize: 13, marginTop: 4, marginBottom: 12 },
-
-  summaryRow: { flexDirection: "row", gap: 10, marginBottom: 10 },
-  summaryCard: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  list: {
+    paddingBottom: Spacing.xxl,
   },
-  summaryLabel: { fontSize: 12, fontWeight: "600" },
-  summaryValue: { fontSize: 20, fontWeight: "800", marginTop: 2 },
-
-  historyLegend: {
+  card: {
+    padding: Spacing.lg,
+    borderRadius: Spacing.round.lg,
+    marginBottom: Spacing.md,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  },
+  cardTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginBottom: 6,
+    alignItems: "flex-start",
   },
-  legendItem: { fontSize: 12, fontWeight: "700" },
-
-  card: { padding: 16, borderRadius: 16, marginBottom: 12, borderWidth: 1 },
-  bizName: { fontWeight: "bold", fontSize: 18 },
-  userName: { fontSize: 14, marginTop: 2 },
-  sub: { fontSize: 12, marginVertical: 12 },
-
+  bizName: {
+    fontWeight: "700",
+    fontSize: 16,
+  },
+  meta: {
+    fontSize: 13,
+    marginTop: 4,
+  },
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
-    alignSelf: "flex-start",
   },
-  badgeText: { fontSize: 10, fontWeight: "bold" },
-
-  tabs: { flexDirection: "row", borderBottomWidth: 1, marginTop: 8 },
-  tab: { flex: 1, paddingVertical: 12, alignItems: "center" },
-  tabText: { fontWeight: "bold", fontSize: 14 },
-
-  actionRow: { flexDirection: "row", gap: 12 },
+  badgeText: {
+    fontSize: 10,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  actionRow: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+    marginTop: Spacing.lg,
+  },
   approveBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    padding: 12,
-    borderRadius: 10,
-    gap: 8,
+    paddingVertical: 12,
+    borderRadius: Spacing.round.md,
+    gap: 6,
   },
-  approveText: { fontWeight: "bold" },
   rejectBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    padding: 12,
-    borderRadius: 10,
-    gap: 8,
+    paddingVertical: 12,
+    borderRadius: Spacing.round.md,
+    gap: 6,
     borderWidth: 1,
   },
-  rejectText: { fontWeight: "bold" },
+  btnLabel: {
+    fontWeight: "700",
+    fontSize: 14,
+  },
 });

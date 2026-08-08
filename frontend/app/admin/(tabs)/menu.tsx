@@ -18,6 +18,12 @@ import {
   Moon,
   Sun,
 } from "lucide-react-native";
+import {
+  AdminHeader,
+  AdminScreen,
+  AdminSectionLabel,
+} from "../../../components/admin/AdminUI";
+import { Spacing } from "../../../constants/Spacing";
 
 export default function AdminMenu() {
   const { colors, theme, toggleTheme } = useTheme();
@@ -29,27 +35,23 @@ export default function AdminMenu() {
       label: "Finance & Settlements",
       icon: <DollarSign size={20} color={colors.text} />,
       action: () => router.push("/admin/finance"),
-      showChevron: true,
     },
     {
       label: "System Settings",
       icon: <Settings size={20} color={colors.text} />,
       action: () => router.push("/admin/settings"),
-      showChevron: true,
     },
   ];
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.headerTitle, { color: colors.text }]}>Menu</Text>
-      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        Settings, tools, and account controls.
-      </Text>
+    <AdminScreen>
+      <AdminHeader title="Menu" subtitle="Tools and account" />
 
-      <ScrollView contentContainerStyle={{ paddingTop: 14 }}>
-        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Operations
-        </Text>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scroll}
+      >
+        <AdminSectionLabel>Operations</AdminSectionLabel>
         <View
           style={[
             styles.section,
@@ -58,7 +60,7 @@ export default function AdminMenu() {
         >
           {menuItems.map((item, index) => (
             <TouchableOpacity
-              key={index}
+              key={item.label}
               style={[
                 styles.menuItem,
                 index < menuItems.length - 1 && {
@@ -68,24 +70,18 @@ export default function AdminMenu() {
               ]}
               onPress={item.action}
             >
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
-              >
+              <View style={styles.menuLeft}>
                 {item.icon}
                 <Text style={[styles.menuText, { color: colors.text }]}>
                   {item.label}
                 </Text>
               </View>
-              {item.showChevron && (
-                <ChevronRight size={20} color={colors.textMuted} />
-              )}
+              <ChevronRight size={18} color={colors.textMuted} />
             </TouchableOpacity>
           ))}
         </View>
 
-        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Appearance
-        </Text>
+        <AdminSectionLabel>Appearance</AdminSectionLabel>
         <View
           style={[
             styles.section,
@@ -93,92 +89,75 @@ export default function AdminMenu() {
           ]}
         >
           <View style={styles.menuItem}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
-            >
+            <View style={styles.menuLeft}>
               {theme === "dark" ? (
                 <Moon size={20} color={colors.text} />
               ) : (
                 <Sun size={20} color={colors.text} />
               )}
               <Text style={[styles.menuText, { color: colors.text }]}>
-                Dark Mode
+                Dark mode
               </Text>
             </View>
             <Switch
               value={theme === "dark"}
               onValueChange={toggleTheme}
               trackColor={{ false: colors.surfaceStrong, true: colors.tint }}
-              thumbColor={"#fff"}
+              thumbColor="#fff"
             />
           </View>
-          <Text style={[styles.helperText, { color: colors.textMuted }]}>
-            Use dark mode for lower glare during long admin sessions.
-          </Text>
         </View>
 
-        <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-          Account
-        </Text>
         <TouchableOpacity
           style={[styles.logoutBtn, { backgroundColor: colors.statusDanger }]}
           onPress={logout}
         >
-          <LogOut size={20} color={colors.actionOnDanger} />
-          <Text
-            style={{
-              color: colors.actionOnDanger,
-              fontWeight: "bold",
-              fontSize: 16,
-            }}
-          >
-            Logout
+          <LogOut size={18} color={colors.actionOnDanger} />
+          <Text style={[styles.logoutText, { color: colors.actionOnDanger }]}>
+            Log out
           </Text>
         </TouchableOpacity>
       </ScrollView>
-    </View>
+    </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, paddingTop: 60 },
-  headerTitle: { fontSize: 24, fontWeight: "bold" },
-  subtitle: { fontSize: 13, marginTop: 4 },
-
-  sectionLabel: {
-    fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    fontWeight: "700",
-    marginBottom: 8,
+  scroll: {
+    paddingBottom: Spacing.xxl,
   },
-
   section: {
-    borderRadius: 16,
+    borderRadius: Spacing.round.lg,
     borderWidth: 1,
     overflow: "hidden",
-    marginBottom: 20,
+    marginBottom: Spacing.xl,
   },
   menuItem: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: 16,
+    padding: Spacing.lg,
   },
-  menuText: { fontSize: 16, fontWeight: "600" },
-  helperText: {
-    fontSize: 12,
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    lineHeight: 18,
+  menuLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.md,
   },
-
+  menuText: {
+    fontSize: 15,
+    fontWeight: "600",
+  },
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    padding: 16,
-    borderRadius: 16,
-    gap: 8,
+    padding: Spacing.lg,
+    borderRadius: Spacing.round.lg,
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+  },
+  logoutText: {
+    fontWeight: "700",
+    fontSize: 15,
   },
 });
