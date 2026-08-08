@@ -32,7 +32,7 @@ export default function AdminMenu() {
 
   const menuItems = [
     {
-      label: "Finance & Settlements",
+      label: "Finance (Settlements & Payouts)",
       icon: <DollarSign size={20} color={colors.text} />,
       action: () => router.push("/admin/finance"),
     },

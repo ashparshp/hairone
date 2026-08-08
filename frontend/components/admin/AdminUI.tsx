@@ -7,6 +7,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { ChevronLeft } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { Spacing } from "../../constants/Spacing";
 
@@ -31,14 +32,41 @@ type AdminHeaderProps = {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  onBack?: () => void;
+  titleSize?: number;
 };
 
-export function AdminHeader({ title, subtitle, right }: AdminHeaderProps) {
+export function AdminHeader({
+  title,
+  subtitle,
+  right,
+  onBack,
+  titleSize,
+}: AdminHeaderProps) {
   const { colors } = useTheme();
   return (
     <View style={styles.header}>
+      {onBack ? (
+        <TouchableOpacity
+          onPress={onBack}
+          style={[
+            styles.backBtn,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          hitSlop={8}
+        >
+          <ChevronLeft size={22} color={colors.text} />
+        </TouchableOpacity>
+      ) : null}
       <View style={styles.headerText}>
-        <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+        <Text
+          style={[
+            styles.title,
+            { color: colors.text },
+            titleSize ? { fontSize: titleSize } : null,
+          ]}
+          numberOfLines={1}
+        >
           {title}
         </Text>
         {subtitle ? (
@@ -175,11 +203,19 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.lg,
     gap: Spacing.md,
   },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   headerText: {
     flex: 1,
   },
   title: {
-    fontSize: 26,
+    fontSize: 20,
     fontWeight: "800",
     letterSpacing: -0.3,
   },

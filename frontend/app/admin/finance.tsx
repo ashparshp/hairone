@@ -13,23 +13,25 @@ import {
 import { useRouter } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import api from "../../services/api";
-import {
-  ChevronLeft,
-  CheckCircle2,
-  Clock,
-  X,
-  CreditCard,
-  DollarSign,
-} from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { X, CreditCard, DollarSign } from "lucide-react-native";
 import { FadeInView } from "../../components/AnimatedViews";
+import {
+  AdminEmptyState,
+  AdminFilterTabs,
+  AdminHeader,
+  AdminScreen,
+} from "../../components/admin/AdminUI";
+import { Spacing } from "../../constants/Spacing";
 import { format } from "date-fns";
 
 export default function AdminFinance() {
   const router = useRouter();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<"pending" | "history">("pending");
-
   const [generating, setGenerating] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
 
   const handleGenerateSettlements = async () => {
     setGenerating(true);
@@ -39,8 +41,8 @@ export default function AdminFinance() {
         previewRes.data;
 
       Alert.alert(
-        "Preview Settlement",
-        `Settling ${shopCount} shops up to ${cutoffDate}.\n\nTotal Payout: ₹${totalPayout}\nTotal Collection: ₹${totalCollection}\n\nProceed to generate?`,
+        "Generate settlements",
+        `Settle ${shopCount} shops up to ${cutoffDate}.\n\nPayout: ₹${totalPayout}\nCollection: ₹${totalCollection}\n\nCreate settlement records now?`,
         [
           {
             text: "Cancel",
@@ -48,8 +50,7 @@ export default function AdminFinance() {
             onPress: () => setGenerating(false),
           },
           {
-            text: "Proceed",
-            style: "default",
+            text: "Confirm",
             onPress: async () => {
               try {
                 const res = await api.post("/finance/generate-settlements");
@@ -57,10 +58,8 @@ export default function AdminFinance() {
                   "Success",
                   res.data.message || "Settlements generated.",
                 );
-                // Refresh history if active
-                if (activeTab === "history") {
-                  // Force refresh logic would go here, or just switch tab
-                }
+                setActiveTab("history");
+                setHistoryKey((k) => k + 1);
               } catch (e: any) {
                 Alert.alert(
                   "Error",
@@ -77,115 +76,71 @@ export default function AdminFinance() {
     } catch (e: any) {
       Alert.alert(
         "Error",
-        e.response?.data?.message || "Failed to preview settlements.",
+        e.response?.data?.message || "Failed to prepare settlements.",
       );
       setGenerating(false);
     }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <ChevronLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: colors.text }]}>
-            Finance & Settlements
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={handleGenerateSettlements}
-          disabled={generating}
-          style={{
+    <AdminScreen style={styles.screen}>
+      <AdminHeader
+        title="Finance (Settlements & Payouts)"
+        onBack={() => router.back()}
+      />
+
+      <AdminFilterTabs
+        tabs={[
+          { key: "pending", label: "Pending" },
+          { key: "history", label: "Settlements" },
+        ]}
+        activeKey={activeTab}
+        onChange={(key) => setActiveTab(key as typeof activeTab)}
+      />
+
+      <View style={styles.content}>
+        {activeTab === "pending" ? (
+          <PendingSettlementsList />
+        ) : (
+          <SettlementHistoryList refreshKey={historyKey} />
+        )}
+      </View>
+
+      <TouchableOpacity
+        onPress={handleGenerateSettlements}
+        disabled={generating}
+        activeOpacity={0.9}
+        style={[
+          styles.fab,
+          {
             backgroundColor: colors.tint,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
-            borderRadius: 8,
-          }}
-        >
-          {generating ? (
-            <ActivityIndicator size="small" color={colors.actionPrimaryText} />
-          ) : (
-            <Text
-              style={{
-                color: colors.actionPrimaryText,
-                fontWeight: "bold",
-                fontSize: 12,
-              }}
-            >
-              Preview
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      <View style={[styles.tabs, { borderBottomColor: colors.tabBarBorder }]}>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === "pending" && { borderBottomColor: colors.tint },
-          ]}
-          onPress={() => setActiveTab("pending")}
-        >
+            bottom: Math.max(insets.bottom, 12) + 8,
+            shadowColor: colors.tint,
+          },
+        ]}
+      >
+        {generating ? (
+          <ActivityIndicator color={colors.actionPrimaryText} />
+        ) : (
           <Text
-            style={[
-              styles.tabText,
-              {
-                color: activeTab === "pending" ? colors.tint : colors.textMuted,
-              },
-            ]}
+            style={[styles.fabText, { color: colors.actionPrimaryText }]}
           >
-            Live Pending
+            Generate settlements
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[
-            styles.tab,
-            activeTab === "history" && { borderBottomColor: colors.tint },
-          ]}
-          onPress={() => setActiveTab("history")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              {
-                color: activeTab === "history" ? colors.tint : colors.textMuted,
-              },
-            ]}
-          >
-            Settlements
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {activeTab === "pending" ? (
-        <PendingSettlementsList />
-      ) : (
-        <SettlementHistoryList />
-      )}
-    </View>
+        )}
+      </TouchableOpacity>
+    </AdminScreen>
   );
 }
 
-// --- PENDING SETTLEMENTS (Live View) ---
-// Keeps the original logic for "Current Week" or "Unsettled" view
 function PendingSettlementsList() {
   const { colors } = useTheme();
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState([]);
-  const [selectedShop, setSelectedShop] = useState<any>(null);
+  const [data, setData] = useState<any[]>([]);
 
   const fetchStats = async () => {
     setLoading(true);
     try {
-      // This endpoint might need to be kept or refactored.
-      // Assuming the old endpoint still exists or we use a new one.
-      // For now, let's assume the user wants the new system.
-      // But "Live Pending" implies things NOT yet settled.
-      // I'll keep the old call for now if it exists, otherwise this might fail.
-      // Wait, I didn't change the old /admin/finance endpoint in the backend plan.
-      // So it should still work for "Pending Summary".
       const res = await api.get("/admin/finance");
       setData(res.data);
     } catch (e) {
@@ -199,108 +154,86 @@ function PendingSettlementsList() {
     fetchStats();
   }, []);
 
+  const rows = data.filter((item) => Math.abs(item.totalPending || 0) > 0);
+
   const renderItem = ({ item, index }: { item: any; index: number }) => {
-    const net = item.totalPending; // +ve = Payout, -ve = Collection
+    const net = item.totalPending;
     const amount = Math.abs(net);
     const payout = net > 0;
 
-    if (amount === 0) return null;
-
     return (
-      <FadeInView delay={index * 50}>
+      <FadeInView delay={index * 40}>
         <View
           style={[
             styles.card,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.shopName, { color: colors.text }]}>
-              {item.shopName}
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-              ID: {item.shopId}
-            </Text>
-
-            <View
-              style={{
-                marginTop: 8,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              {payout ? (
-                <Text
-                  style={{ color: colors.statusSuccess, fontWeight: "bold" }}
-                >
-                  Payout Pending
-                </Text>
-              ) : (
-                <Text
-                  style={{ color: colors.statusDanger, fontWeight: "bold" }}
-                >
-                  Collection Pending
-                </Text>
-              )}
-              <Text style={[styles.amount, { color: colors.text }]}>
-                ₹{amount.toFixed(2)}
+          <View style={styles.cardTop}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={[styles.shopName, { color: colors.text }]}>
+                {item.shopName}
+              </Text>
+              <Text style={[styles.meta, { color: colors.textMuted }]}>
+                {item.details?.bookingCount ?? 0} live bookings
               </Text>
             </View>
-            <Text
-              style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}
-            >
-              {item.details.bookingCount} bookings live
-            </Text>
+            <View style={styles.amountBlock}>
+              <Text
+                style={[
+                  styles.amount,
+                  {
+                    color: payout
+                      ? colors.statusSuccess
+                      : colors.statusDanger,
+                  },
+                ]}
+              >
+                ₹{amount.toFixed(0)}
+              </Text>
+              <Text
+                style={[
+                  styles.typeTag,
+                  {
+                    color: payout
+                      ? colors.statusSuccess
+                      : colors.statusDanger,
+                  },
+                ]}
+              >
+                {payout ? "Payout" : "Collect"}
+              </Text>
+            </View>
           </View>
         </View>
       </FadeInView>
     );
   };
 
+  if (loading) {
+    return (
+      <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
+    );
+  }
+
   return (
-    <View style={{ flex: 1 }}>
-      <Text
-        style={{
-          color: colors.textMuted,
-          textAlign: "center",
-          marginBottom: 10,
-          fontSize: 12,
-        }}
-      >
-        These are real-time pending amounts not yet generated into a Settlement.
-      </Text>
-      {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={colors.tint}
-          style={{ marginTop: 50 }}
-        />
-      ) : (
-        <FlatList
-          data={data}
-          renderItem={renderItem}
-          keyExtractor={(item: any) => item.shopId}
-          contentContainerStyle={{ paddingBottom: 20 }}
-          ListEmptyComponent={
-            <View style={{ alignItems: "center", marginTop: 50 }}>
-              <CheckCircle2 size={48} color={colors.textMuted} />
-              <Text style={{ color: colors.textMuted, marginTop: 12 }}>
-                No live pending balances.
-              </Text>
-            </View>
-          }
-        />
-      )}
-    </View>
+    <FlatList
+      data={rows}
+      renderItem={renderItem}
+      keyExtractor={(item: any) => item.shopId}
+      contentContainerStyle={styles.listWithFab}
+      showsVerticalScrollIndicator={false}
+      ListEmptyComponent={
+        <AdminEmptyState message="No pending balances" />
+      }
+    />
   );
 }
 
-// --- SETTLEMENT HISTORY (New System) ---
-function SettlementHistoryList() {
+function SettlementHistoryList({ refreshKey }: { refreshKey: number }) {
   const { colors } = useTheme();
   const [loading, setLoading] = useState(true);
-  const [data, setData] = useState([]);
+  const [data, setData] = useState<any[]>([]);
   const [selectedSettlement, setSelectedSettlement] = useState<any>(null);
 
   const fetchHistory = async () => {
@@ -317,123 +250,103 @@ function SettlementHistoryList() {
 
   useEffect(() => {
     fetchHistory();
-  }, []);
+  }, [refreshKey]);
 
-  const renderItem = ({ item }: { item: any }) => {
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
     const isPayout = item.type === "PAYOUT";
     const isCompleted = item.status === "COMPLETED";
+
     return (
-      <TouchableOpacity
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        onPress={() => setSelectedSettlement(item)}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
+      <FadeInView delay={index * 40}>
+        <TouchableOpacity
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          onPress={() => setSelectedSettlement(item)}
+          activeOpacity={0.8}
         >
-          <View>
-            <Text style={[styles.shopName, { color: colors.text }]}>
-              {item.shopId?.name || "Unknown Shop"}
-            </Text>
-            <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-              {format(new Date(item.createdAt), "dd MMM yyyy")}
-            </Text>
-            <View
-              style={{
-                marginTop: 4,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
-              }}
-            >
-              <View
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: isCompleted
-                    ? colors.statusSuccess
-                    : colors.statusWarning,
-                }}
-              />
-              <Text style={{ fontSize: 12, color: colors.textMuted }}>
-                {item.status.replace("_", " ")}
+          <View style={styles.cardTop}>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={[styles.shopName, { color: colors.text }]}>
+                {item.shopId?.name || "Unknown shop"}
+              </Text>
+              <Text style={[styles.meta, { color: colors.textMuted }]}>
+                {format(new Date(item.createdAt), "dd MMM yyyy")}
+              </Text>
+              <View style={styles.statusRow}>
+                <View
+                  style={[
+                    styles.dot,
+                    {
+                      backgroundColor: isCompleted
+                        ? colors.statusSuccess
+                        : colors.statusWarning,
+                    },
+                  ]}
+                />
+                <Text style={[styles.meta, { color: colors.textMuted }]}>
+                  {item.status.replace(/_/g, " ").toLowerCase()}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.amountBlock}>
+              <Text
+                style={[
+                  styles.amount,
+                  {
+                    color: isPayout
+                      ? colors.statusSuccess
+                      : colors.statusDanger,
+                  },
+                ]}
+              >
+                {isPayout ? "+" : "-"}₹{item.amount.toFixed(0)}
+              </Text>
+              <Text style={[styles.typeTag, { color: colors.textMuted }]}>
+                {item.type}
               </Text>
             </View>
           </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Text
-              style={[
-                styles.amount,
-                {
-                  color: isPayout ? colors.statusSuccess : colors.statusDanger,
-                },
-              ]}
-            >
-              {isPayout ? "+" : "-"} ₹{item.amount.toFixed(2)}
-            </Text>
-            <Text
-              style={{
-                fontSize: 10,
-                color: colors.textMuted,
-                fontWeight: "bold",
-              }}
-            >
-              {item.type}
-            </Text>
-          </View>
-        </View>
-      </TouchableOpacity>
+        </TouchableOpacity>
+      </FadeInView>
     );
   };
 
+  if (loading) {
+    return (
+      <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
+    );
+  }
+
   return (
     <>
-      {loading ? (
-        <ActivityIndicator
-          size="large"
-          color={colors.tint}
-          style={{ marginTop: 50 }}
-        />
-      ) : (
-        <FlatList
-          data={data}
-          renderItem={renderItem}
-          keyExtractor={(item: any) => item._id}
-          contentContainerStyle={{ paddingBottom: 20 }}
-          ListEmptyComponent={
-            <View style={{ alignItems: "center", marginTop: 50 }}>
-              <Clock size={48} color={colors.textMuted} />
-              <Text style={{ color: colors.textMuted, marginTop: 12 }}>
-                No settlement history.
-              </Text>
-            </View>
-          }
-        />
-      )}
+      <FlatList
+        data={data}
+        renderItem={renderItem}
+        keyExtractor={(item: any) => item._id}
+        contentContainerStyle={styles.listWithFab}
+        showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          <AdminEmptyState message="No settlement history" />
+        }
+      />
 
-      {selectedSettlement && (
-        <HistoryDetailModalFixed
+      {selectedSettlement ? (
+        <SettlementDetailModal
           settlement={selectedSettlement}
-          visible={!!selectedSettlement}
+          visible
           onClose={() => {
             setSelectedSettlement(null);
             fetchHistory();
           }}
         />
-      )}
+      ) : null}
     </>
   );
 }
 
-// Fixed Modal Component
-function HistoryDetailModalFixed({
+function SettlementDetailModal({
   settlement,
   visible,
   onClose,
@@ -444,23 +357,18 @@ function HistoryDetailModalFixed({
 }) {
   const { colors } = useTheme();
   const [processing, setProcessing] = useState(false);
-  const [details, setDetails] = useState<any>(null); // For fetching full booking list
+  const [details, setDetails] = useState<any>(null);
   const [loadingDetails, setLoadingDetails] = useState(true);
 
   useEffect(() => {
-    if (visible) fetchDetails();
-  }, [visible]);
-
-  const fetchDetails = async () => {
-    try {
-      const res = await api.get(`/finance/settlements/${settlement._id}`);
-      setDetails(res.data);
-    } catch (e) {
-      console.log("Failed to fetch details", e);
-    } finally {
-      setLoadingDetails(false);
-    }
-  };
+    if (!visible) return;
+    setLoadingDetails(true);
+    api
+      .get(`/finance/settlements/${settlement._id}`)
+      .then((res) => setDetails(res.data))
+      .catch((e) => console.log("Failed to fetch details", e))
+      .finally(() => setLoadingDetails(false));
+  }, [visible, settlement._id]);
 
   const handleMarkComplete = async () => {
     setProcessing(true);
@@ -476,13 +384,11 @@ function HistoryDetailModalFixed({
   };
 
   const isPayout = settlement.type === "PAYOUT";
-  const isPending = settlement.status.includes("PENDING");
+  const isPending = String(settlement.status).includes("PENDING");
 
-  // --- Calculation Logic ---
   let totalOnlineRevenue = 0;
   let totalCashCommission = 0;
-
-  if (details && details.bookings) {
+  if (details?.bookings) {
     details.bookings.forEach((b: any) => {
       if (b.amountCollectedBy === "ADMIN") {
         totalOnlineRevenue += b.barberNetRevenue || 0;
@@ -492,229 +398,153 @@ function HistoryDetailModalFixed({
     });
   }
 
+  const net = totalOnlineRevenue - totalCashCommission;
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
+      onRequestClose={onClose}
     >
       <View
-        style={[styles.modalContainer, { backgroundColor: colors.background }]}
+        style={[styles.modalRoot, { backgroundColor: colors.background }]}
       >
         <View style={styles.modalHeader}>
           <Text style={[styles.modalTitle, { color: colors.text }]}>
-            Settlement Receipt
+            Settlement
           </Text>
-          <TouchableOpacity onPress={onClose} style={{ padding: 4 }}>
-            <X size={24} color={colors.text} />
+          <TouchableOpacity onPress={onClose} hitSlop={10}>
+            <X size={22} color={colors.text} />
           </TouchableOpacity>
         </View>
 
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingBottom: 100 }}
+          contentContainerStyle={styles.modalScroll}
+          showsVerticalScrollIndicator={false}
         >
-          <View style={{ alignItems: "center", marginVertical: 20 }}>
+          <View style={styles.hero}>
             <View
-              style={{
-                width: 60,
-                height: 60,
-                borderRadius: 30,
-                backgroundColor: isPayout
-                  ? colors.statusSuccessSoft
-                  : colors.statusDangerSoft,
-                alignItems: "center",
-                justifyContent: "center",
-                marginBottom: 12,
-              }}
+              style={[
+                styles.heroIcon,
+                {
+                  backgroundColor: isPayout
+                    ? colors.statusSuccessSoft
+                    : colors.statusDangerSoft,
+                },
+              ]}
             >
               {isPayout ? (
-                <DollarSign color={colors.statusSuccess} size={28} />
+                <DollarSign color={colors.statusSuccess} size={26} />
               ) : (
-                <CreditCard color={colors.statusDanger} size={28} />
+                <CreditCard color={colors.statusDanger} size={26} />
               )}
             </View>
-            <Text
-              style={{
-                color: colors.textMuted,
-                textTransform: "uppercase",
-                letterSpacing: 1,
-                fontSize: 12,
-              }}
-            >
+            <Text style={[styles.heroType, { color: colors.textMuted }]}>
               {settlement.type}
             </Text>
-            <Text
-              style={{ color: colors.text, fontSize: 32, fontWeight: "bold" }}
-            >
+            <Text style={[styles.heroAmount, { color: colors.text }]}>
               ₹{settlement.amount.toFixed(2)}
             </Text>
-            <Text style={{ color: colors.textMuted, marginTop: 4 }}>
-              {format(new Date(settlement.createdAt), "dd MMM yyyy • hh:mm a")}
+            <Text style={[styles.meta, { color: colors.textMuted }]}>
+              {format(new Date(settlement.createdAt), "dd MMM yyyy · hh:mm a")}
             </Text>
-            <Text
-              style={{
-                color: colors.text,
-                marginTop: 8,
-                fontWeight: "bold",
-                fontSize: 16,
-                textTransform: "uppercase",
-              }}
-            >
-              {settlement.status.replace("_", " ")}
+            <Text style={[styles.statusLabel, { color: colors.text }]}>
+              {settlement.status.replace(/_/g, " ")}
             </Text>
           </View>
 
           <View
-            style={{
-              padding: 20,
-              backgroundColor: colors.card,
-              borderRadius: 12,
-              marginBottom: 20,
-            }}
-          >
-            <Text style={{ color: colors.text, marginBottom: 8 }}>
-              Settlement ID: {settlement._id}
-            </Text>
-            <Text style={{ color: colors.text, marginBottom: 8 }}>
-              Shop: {settlement.shopId?.name}
-            </Text>
-            <Text style={{ color: colors.textMuted }}>
-              Notes: {settlement.notes || "Auto-generated"}
-            </Text>
-
-            {!loadingDetails && details && (
-              <View
-                style={{
-                  marginTop: 16,
-                  paddingTop: 16,
-                  borderTopWidth: 1,
-                  borderColor: colors.border,
-                }}
-              >
-                <Text
-                  style={{
-                    color: colors.text,
-                    fontWeight: "bold",
-                    marginBottom: 8,
-                  }}
-                >
-                  Calculation Summary:
-                </Text>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    marginBottom: 4,
-                  }}
-                >
-                  <Text style={{ color: colors.textMuted }}>
-                    Online Revenue (Held by Admin)
-                  </Text>
-                  <Text style={{ color: colors.statusSuccess }}>
-                    +₹{totalOnlineRevenue.toFixed(2)}
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    marginBottom: 8,
-                  }}
-                >
-                  <Text style={{ color: colors.textMuted }}>
-                    Cash Commission (Owed to Admin)
-                  </Text>
-                  <Text style={{ color: colors.statusDanger }}>
-                    -₹{totalCashCommission.toFixed(2)}
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    borderTopWidth: 1,
-                    borderColor: colors.border,
-                    paddingTop: 4,
-                  }}
-                >
-                  <Text style={{ color: colors.text, fontWeight: "bold" }}>
-                    Net Settlement
-                  </Text>
-                  <Text style={{ color: colors.text, fontWeight: "bold" }}>
-                    {totalOnlineRevenue - totalCashCommission >= 0 ? "+" : "-"}₹
-                    {Math.abs(totalOnlineRevenue - totalCashCommission).toFixed(
-                      2,
-                    )}
-                  </Text>
-                </View>
-              </View>
-            )}
-          </View>
-
-          <Text
             style={[
-              styles.sectionTitle,
-              { color: colors.textMuted, marginLeft: 20 },
+              styles.infoCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            Included Bookings
+            <InfoRow
+              label="Shop"
+              value={settlement.shopId?.name || "—"}
+              colors={colors}
+            />
+            <InfoRow
+              label="Notes"
+              value={settlement.notes || "Auto-generated"}
+              colors={colors}
+            />
+
+            {!loadingDetails && details ? (
+              <View
+                style={[styles.calcBlock, { borderTopColor: colors.border }]}
+              >
+                <Text style={[styles.calcTitle, { color: colors.text }]}>
+                  Breakdown
+                </Text>
+                <InfoRow
+                  label="Online held"
+                  value={`+₹${totalOnlineRevenue.toFixed(2)}`}
+                  valueColor={colors.statusSuccess}
+                  colors={colors}
+                />
+                <InfoRow
+                  label="Cash commission"
+                  value={`-₹${totalCashCommission.toFixed(2)}`}
+                  valueColor={colors.statusDanger}
+                  colors={colors}
+                />
+                <InfoRow
+                  label="Net"
+                  value={`${net >= 0 ? "+" : "-"}₹${Math.abs(net).toFixed(2)}`}
+                  bold
+                  colors={colors}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+            Bookings
           </Text>
 
           {loadingDetails ? (
-            <ActivityIndicator color={colors.tint} style={{ marginTop: 20 }} />
-          ) : details?.bookings ? (
+            <ActivityIndicator color={colors.tint} style={{ marginTop: 16 }} />
+          ) : details?.bookings?.length ? (
             details.bookings.map((b: any, i: number) => (
               <View
-                key={i}
+                key={b._id || i}
                 style={[
-                  styles.rowCard,
-                  { borderColor: colors.border, marginHorizontal: 20 },
+                  styles.bookingRow,
+                  { borderColor: colors.border, backgroundColor: colors.card },
                 ]}
               >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <Text style={{ color: colors.text, fontWeight: "bold" }}>
-                    {format(new Date(b.date), "dd MMM")} • {b.startTime}
+                <View style={styles.cardTop}>
+                  <Text style={[styles.bookingDate, { color: colors.text }]}>
+                    {format(new Date(b.date), "dd MMM")} · {b.startTime}
                   </Text>
-                  <Text style={{ color: colors.text }}>₹{b.finalPrice}</Text>
+                  <Text style={{ color: colors.text, fontWeight: "700" }}>
+                    ₹{b.finalPrice}
+                  </Text>
                 </View>
                 <Text
-                  style={{
-                    color: colors.textMuted,
-                    fontSize: 12,
-                    marginTop: 2,
-                  }}
+                  style={[styles.meta, { color: colors.textMuted }]}
+                  numberOfLines={1}
                 >
                   {b.serviceNames?.join(", ")}
                 </Text>
-                <View
-                  style={{
-                    marginTop: 4,
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                  }}
-                >
+                <View style={[styles.cardTop, { marginTop: 4 }]}>
                   <Text
                     style={{
-                      fontSize: 10,
+                      fontSize: 11,
+                      fontWeight: "700",
                       color:
                         b.amountCollectedBy === "ADMIN"
                           ? colors.statusSuccess
                           : colors.statusWarning,
-                      fontWeight: "bold",
                     }}
                   >
-                    {b.amountCollectedBy === "ADMIN"
-                      ? "Paid Online"
-                      : "Paid Cash"}
+                    {b.amountCollectedBy === "ADMIN" ? "Online" : "Cash"}
                   </Text>
-                  <Text style={{ fontSize: 10, color: colors.textMuted }}>
-                    Net: ₹
+                  <Text style={[styles.meta, { color: colors.textMuted }]}>
+                    Net ₹
                     {b.amountCollectedBy === "ADMIN"
                       ? b.barberNetRevenue
                       : b.adminNetRevenue}
@@ -724,18 +554,17 @@ function HistoryDetailModalFixed({
             ))
           ) : (
             <Text
-              style={{
-                color: colors.textMuted,
-                textAlign: "center",
-                marginTop: 20,
-              }}
+              style={[
+                styles.meta,
+                { color: colors.textMuted, textAlign: "center" },
+              ]}
             >
-              No details available.
+              No booking details
             </Text>
           )}
         </ScrollView>
 
-        {isPending && isPayout && (
+        {isPending && isPayout ? (
           <View
             style={[
               styles.footer,
@@ -754,88 +583,228 @@ function HistoryDetailModalFixed({
                 <ActivityIndicator color={colors.actionPrimaryText} />
               ) : (
                 <Text
-                  style={[styles.btnText, { color: colors.actionPrimaryText }]}
+                  style={[
+                    styles.fullBtnText,
+                    { color: colors.actionPrimaryText },
+                  ]}
                 >
-                  Mark Payout Sent
+                  Mark payout sent
                 </Text>
               )}
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
       </View>
     </Modal>
   );
 }
 
+function InfoRow({
+  label,
+  value,
+  valueColor,
+  bold,
+  colors,
+}: {
+  label: string;
+  value: string;
+  valueColor?: string;
+  bold?: boolean;
+  colors: any;
+}) {
+  return (
+    <View style={styles.infoRow}>
+      <Text style={[styles.meta, { color: colors.textMuted, flex: 1 }]}>
+        {label}
+      </Text>
+      <Text
+        style={{
+          color: valueColor || colors.text,
+          fontWeight: bold ? "800" : "600",
+          fontSize: 13,
+          maxWidth: "58%",
+          textAlign: "right",
+        }}
+        numberOfLines={2}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, paddingTop: 60 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 20,
-    gap: 12,
-  },
-  backBtn: { padding: 4 },
-  title: { fontSize: 24, fontWeight: "bold" },
-
-  tabs: { flexDirection: "row", borderBottomWidth: 1, marginBottom: 20 },
-  tab: {
+  screen: {
     flex: 1,
-    paddingVertical: 12,
-    alignItems: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
   },
-  tabText: { fontWeight: "bold" },
-
+  content: {
+    flex: 1,
+  },
+  fab: {
+    position: "absolute",
+    alignSelf: "center",
+    left: Spacing.xl,
+    right: Spacing.xl,
+    minHeight: 54,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 6,
+    zIndex: 10,
+  },
+  fabText: {
+    fontWeight: "800",
+    fontSize: 16,
+  },
+  listWithFab: {
+    paddingBottom: 100,
+  },
   card: {
-    padding: 16,
-    borderRadius: 12,
+    padding: Spacing.lg,
+    borderRadius: Spacing.round.lg,
     borderWidth: 1,
-    marginBottom: 12,
+    marginBottom: Spacing.md,
+  },
+  cardTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  shopName: {
+    fontWeight: "700",
+    fontSize: 16,
+  },
+  meta: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  amountBlock: {
+    alignItems: "flex-end",
+  },
+  amount: {
+    fontSize: 17,
+    fontWeight: "800",
+  },
+  typeTag: {
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 2,
+    textTransform: "uppercase",
+  },
+  statusRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 6,
+    marginTop: 4,
   },
-  shopName: { fontWeight: "bold", fontSize: 16 },
-  amount: { fontSize: 16, fontWeight: "bold" },
-
-  modalContainer: { flex: 1, padding: 20 },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  modalRoot: {
+    flex: 1,
+  },
   modalHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 20,
-    marginTop: 20,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.md,
   },
-  modalTitle: { fontSize: 20, fontWeight: "bold" },
-
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  modalScroll: {
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: 120,
+  },
+  hero: {
+    alignItems: "center",
+    marginBottom: Spacing.xl,
+  },
+  heroIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: Spacing.md,
+  },
+  heroType: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    textTransform: "uppercase",
+  },
+  heroAmount: {
+    fontSize: 32,
+    fontWeight: "800",
+    marginTop: 4,
+  },
+  statusLabel: {
+    marginTop: Spacing.sm,
+    fontSize: 13,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  infoCard: {
+    borderWidth: 1,
+    borderRadius: Spacing.round.lg,
+    padding: Spacing.lg,
+    marginBottom: Spacing.xl,
+  },
+  infoRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 8,
+    gap: 12,
+  },
+  calcBlock: {
+    marginTop: Spacing.md,
+    paddingTop: Spacing.md,
+    borderTopWidth: 1,
+  },
+  calcTitle: {
+    fontWeight: "700",
+    marginBottom: Spacing.sm,
+    fontSize: 13,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    marginBottom: Spacing.sm,
+  },
+  bookingRow: {
+    borderWidth: 1,
+    borderRadius: Spacing.round.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  bookingDate: {
+    fontWeight: "700",
+    fontSize: 13,
+  },
   footer: {
-    padding: 20,
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
+    padding: Spacing.xl,
     borderTopWidth: 1,
   },
   fullBtn: {
-    width: "100%",
-    paddingVertical: 16,
-    borderRadius: 12,
+    minHeight: 52,
+    borderRadius: Spacing.round.lg,
     alignItems: "center",
+    justifyContent: "center",
   },
-  btnText: { fontWeight: "bold", fontSize: 16 },
-  sectionTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginBottom: 12,
-  },
-  rowCard: {
-    padding: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 10,
+  fullBtnText: {
+    fontWeight: "700",
+    fontSize: 16,
   },
 });

@@ -10,21 +10,73 @@ import {
   ScrollView,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useAuth } from "../../context/AuthContext";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import api from "../../services/api";
+import { AlertCircle, CheckCircle2, Percent } from "lucide-react-native";
 import {
-  ChevronLeft,
-  Save,
-  Settings,
-  DollarSign,
-  Percent,
-  AlertCircle,
-} from "lucide-react-native";
+  AdminHeader,
+  AdminScreen,
+  AdminSectionLabel,
+} from "../../components/admin/AdminUI";
+import { Spacing } from "../../constants/Spacing";
+
+type PaymentsStatus = {
+  connected: boolean;
+  keyIdMasked?: string | null;
+  mode?: "live" | "test" | null;
+};
+
+function SettingField({
+  label,
+  hint,
+  value,
+  onChangeText,
+  placeholder,
+  prefix,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChangeText: (t: string) => void;
+  placeholder: string;
+  prefix?: React.ReactNode;
+}) {
+  const { colors } = useTheme();
+
+  return (
+    <View style={styles.field}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
+      <View
+        style={[
+          styles.inputWrap,
+          {
+            backgroundColor: colors.surfaceSoft,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        {prefix}
+        <TextInput
+          style={[styles.input, { color: colors.text }]}
+          value={value}
+          onChangeText={onChangeText}
+          keyboardType="numeric"
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+        />
+      </View>
+      {hint ? (
+        <Text style={[styles.hint, { color: colors.textMuted }]}>{hint}</Text>
+      ) : null}
+    </View>
+  );
+}
 
 export default function AdminSettings() {
   const router = useRouter();
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -32,6 +84,7 @@ export default function AdminSettings() {
   const [adminCommission, setAdminCommission] = useState("");
   const [userDiscount, setUserDiscount] = useState("");
   const [maxCashBookings, setMaxCashBookings] = useState("");
+  const [payments, setPayments] = useState<PaymentsStatus | null>(null);
 
   useEffect(() => {
     fetchConfig();
@@ -41,9 +94,12 @@ export default function AdminSettings() {
     try {
       const res = await api.get("/admin/config");
       if (res.data) {
-        setAdminCommission(String(res.data.adminCommissionRate));
-        setUserDiscount(String(res.data.userDiscountRate));
+        setAdminCommission(String(res.data.adminCommissionRate ?? ""));
+        setUserDiscount(String(res.data.userDiscountRate ?? ""));
         setMaxCashBookings(String(res.data.maxCashBookingsPerMonth || 5));
+        if (res.data.payments) {
+          setPayments(res.data.payments);
+        }
       }
     } catch (e) {
       Alert.alert("Error", "Failed to fetch settings");
@@ -73,7 +129,7 @@ export default function AdminSettings() {
       await api.put("/admin/config", {
         adminCommissionRate: commission,
         userDiscountRate: discount,
-        maxCashBookingsPerMonth: parseInt(maxCashBookings),
+        maxCashBookingsPerMonth: parseInt(maxCashBookings, 10),
       });
       Alert.alert("Success", "Settings updated successfully");
     } catch (e: any) {
@@ -88,260 +144,270 @@ export default function AdminSettings() {
 
   if (loading) {
     return (
-      <View
-        style={[
-          styles.container,
-          styles.center,
-          { backgroundColor: colors.background },
-        ]}
-      >
+      <AdminScreen style={styles.center}>
         <ActivityIndicator color={colors.tint} />
-      </View>
+      </AdminScreen>
     );
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <ChevronLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.title, { color: colors.text }]}>
-          System Settings
-        </Text>
-      </View>
+    <AdminScreen style={styles.screen}>
+      <AdminHeader
+        title="System Settings"
+        onBack={() => router.back()}
+      />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: 100 + insets.bottom },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <AdminSectionLabel>Rates</AdminSectionLabel>
         <View
           style={[
-            styles.section,
+            styles.card,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              marginBottom: 16,
-              gap: 10,
-            }}
-          >
-            <Settings size={20} color={colors.tint} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Global Rates
-            </Text>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>
-              Admin Commission (%)
-            </Text>
-            <View
-              style={[
-                styles.inputWrapper,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSoft,
-                },
-              ]}
-            >
-              <Percent size={16} color={colors.textMuted} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                value={adminCommission}
-                onChangeText={setAdminCommission}
-                keyboardType="numeric"
-                placeholder="10"
-                placeholderTextColor={colors.textMuted}
-              />
-            </View>
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Taken from the total booking price.
-            </Text>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>
-              User Discount (%)
-            </Text>
-            <View
-              style={[
-                styles.inputWrapper,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSoft,
-                },
-              ]}
-            >
-              <Percent size={16} color={colors.textMuted} />
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                value={userDiscount}
-                onChangeText={setUserDiscount}
-                keyboardType="numeric"
-                placeholder="0"
-                placeholderTextColor={colors.textMuted}
-              />
-            </View>
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Subsidy funded from admin commission — cannot exceed commission %.
-            </Text>
-          </View>
+          <SettingField
+            label="Admin commission"
+            hint="Taken from the total booking price"
+            value={adminCommission}
+            onChangeText={setAdminCommission}
+            placeholder="10"
+            prefix={<Percent size={16} color={colors.textMuted} />}
+          />
+          <SettingField
+            label="User discount"
+            hint="Funded from commission — cannot exceed commission %"
+            value={userDiscount}
+            onChangeText={setUserDiscount}
+            placeholder="0"
+            prefix={<Percent size={16} color={colors.textMuted} />}
+          />
         </View>
 
+        <AdminSectionLabel>Limits</AdminSectionLabel>
         <View
           style={[
-            styles.section,
+            styles.card,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              marginBottom: 16,
-              gap: 10,
-            }}
-          >
-            <AlertCircle size={20} color={colors.tint} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Limits & Restrictions
-            </Text>
-          </View>
+          <SettingField
+            label="Max cash bookings / month"
+            hint="Per user — helps reduce no-shows"
+            value={maxCashBookings}
+            onChangeText={setMaxCashBookings}
+            placeholder="5"
+            prefix={
+              <Text style={[styles.hash, { color: colors.textMuted }]}>#</Text>
+            }
+          />
+        </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={[styles.label, { color: colors.textMuted }]}>
-              Max Cash Bookings / Month
-            </Text>
+        <AdminSectionLabel>Payments</AdminSectionLabel>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.paymentRow}>
             <View
               style={[
-                styles.inputWrapper,
+                styles.paymentIcon,
                 {
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceSoft,
+                  backgroundColor: payments?.connected
+                    ? colors.statusSuccessSoft
+                    : colors.statusDangerSoft,
                 },
               ]}
             >
-              <Text
-                style={{
-                  fontSize: 16,
-                  fontWeight: "bold",
-                  color: colors.textMuted,
-                }}
-              >
-                #
+              {payments?.connected ? (
+                <CheckCircle2 size={20} color={colors.statusSuccess} />
+              ) : (
+                <AlertCircle size={20} color={colors.statusDanger} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.paymentTitle, { color: colors.text }]}>
+                Razorpay
               </Text>
-              <TextInput
-                style={[styles.input, { color: colors.text }]}
-                value={maxCashBookings}
-                onChangeText={setMaxCashBookings}
-                keyboardType="numeric"
-                placeholder="5"
-                placeholderTextColor={colors.textMuted}
-              />
+              <Text
+                style={[
+                  styles.paymentStatus,
+                  {
+                    color: payments?.connected
+                      ? colors.statusSuccess
+                      : colors.statusDanger,
+                  },
+                ]}
+              >
+                {payments?.connected ? "Connected" : "Not connected"}
+              </Text>
             </View>
-            <Text style={[styles.hint, { color: colors.textMuted }]}>
-              Limit per user for cash payments to reduce no-shows.
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.section,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              marginBottom: 16,
-              gap: 10,
-            }}
-          >
-            <DollarSign size={20} color={colors.tint} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Payment Gateway
-            </Text>
+            {payments?.connected && payments.mode ? (
+              <View
+                style={[
+                  styles.modePill,
+                  { backgroundColor: colors.surfaceSoft },
+                ]}
+              >
+                <Text style={[styles.modeText, { color: colors.textMuted }]}>
+                  {payments.mode}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
-          <Text style={[styles.hint, { color: colors.textMuted }]}>
-            Online payments use Razorpay. Set RAZORPAY_KEY_ID and
-            RAZORPAY_KEY_SECRET in the backend environment to enable checkout.
-          </Text>
-        </View>
-
-        <TouchableOpacity
-          style={[styles.saveBtn, { backgroundColor: colors.tint }]}
-          onPress={handleSave}
-          disabled={saving}
-        >
-          {saving ? (
-            <ActivityIndicator color={colors.actionPrimaryText} />
+          {payments?.connected ? (
+            <Text style={[styles.note, { color: colors.textMuted }]}>
+              Online checkout is enabled
+              {payments.keyIdMasked ? ` · ${payments.keyIdMasked}` : ""}.
+            </Text>
           ) : (
-            <>
-              <Save size={20} color={colors.actionPrimaryText} />
-              <Text
-                style={[styles.saveText, { color: colors.actionPrimaryText }]}
-              >
-                Save Changes
-              </Text>
-            </>
+            <Text style={[styles.note, { color: colors.textMuted }]}>
+              Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to the backend
+              environment, then restart the server.
+            </Text>
           )}
-        </TouchableOpacity>
+        </View>
       </ScrollView>
-    </View>
+
+      <TouchableOpacity
+        style={[
+          styles.saveFab,
+          {
+            backgroundColor: colors.tint,
+            bottom: Math.max(insets.bottom, 12) + 8,
+            shadowColor: colors.tint,
+          },
+        ]}
+        onPress={handleSave}
+        disabled={saving}
+        activeOpacity={0.9}
+      >
+        {saving ? (
+          <ActivityIndicator color={colors.actionPrimaryText} />
+        ) : (
+          <Text
+            style={[styles.saveText, { color: colors.actionPrimaryText }]}
+          >
+            Save changes
+          </Text>
+        )}
+      </TouchableOpacity>
+    </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 60 },
-  center: { justifyContent: "center", alignItems: "center" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    marginBottom: 20,
-    gap: 12,
+  screen: {
+    flex: 1,
   },
-  backBtn: { padding: 4 },
-  title: { fontSize: 24, fontWeight: "bold" },
-  content: { padding: 20 },
-
-  section: { padding: 20, borderRadius: 16, borderWidth: 1, marginBottom: 20 },
-  sectionTitle: { fontSize: 18, fontWeight: "bold" },
-
-  inputGroup: { marginBottom: 20 },
-  label: { fontSize: 14, marginBottom: 8, fontWeight: "600" },
-  inputWrapper: {
+  center: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  scroll: {
+    paddingBottom: Spacing.xxl,
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: Spacing.round.lg,
+    padding: Spacing.lg,
+    marginBottom: Spacing.xl,
+  },
+  field: {
+    marginBottom: Spacing.lg,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    marginBottom: Spacing.sm,
+  },
+  inputWrap: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    height: 48,
-    gap: 8,
+    borderRadius: 14,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 52,
+    gap: Spacing.sm,
   },
-  input: { flex: 1, fontSize: 16, fontWeight: "bold" },
-  hint: { fontSize: 12, marginTop: 4 },
-
-  row: {
+  input: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "600",
+    paddingVertical: Spacing.md,
+  },
+  hash: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  hint: {
+    fontSize: 12,
+    marginTop: 6,
+    lineHeight: 17,
+  },
+  note: {
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: Spacing.md,
+  },
+  paymentRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: Spacing.md,
   },
-  rowLabel: { fontSize: 16, fontWeight: "bold" },
-  rowSub: { fontSize: 12, marginTop: 2 },
-
-  saveBtn: {
-    flexDirection: "row",
+  paymentIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    padding: 16,
-    borderRadius: 12,
-    gap: 8,
-    marginTop: 10,
   },
-  saveText: { fontSize: 16, fontWeight: "bold" },
+  paymentTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  paymentStatus: {
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  modePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  modeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  saveFab: {
+    position: "absolute",
+    left: Spacing.xl,
+    right: Spacing.xl,
+    minHeight: 54,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 6,
+    zIndex: 10,
+  },
+  saveText: {
+    fontSize: 16,
+    fontWeight: "800",
+  },
 });

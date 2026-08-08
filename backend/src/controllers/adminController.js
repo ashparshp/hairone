@@ -534,8 +534,28 @@ const SystemConfig = require("../models/SystemConfig");
 
 exports.getSystemConfig = async (req, res) => {
   try {
+    const { isRazorpayConfigured, getRazorpayKeyId } = require("../config/razorpay");
     const config = await SystemConfig.findOne({ key: "global" });
-    res.json(config);
+    const keyId = getRazorpayKeyId();
+    const connected = isRazorpayConfigured();
+
+    res.json({
+      ...(config?.toObject?.() || config || {}),
+      payments: {
+        provider: "razorpay",
+        connected,
+        onlinePaymentsEnabled: connected,
+        // Masked key for admin visibility — never send the secret
+        keyIdMasked: connected && keyId
+          ? `${keyId.slice(0, 8)}••••${keyId.slice(-4)}`
+          : null,
+        mode: keyId.startsWith("rzp_live")
+          ? "live"
+          : keyId.startsWith("rzp_test")
+            ? "test"
+            : null,
+      },
+    });
   } catch (e) {
     res.status(500).json({ message: "Error fetching config" });
   }
