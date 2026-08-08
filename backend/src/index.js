@@ -162,7 +162,9 @@ const authLimiter = rateLimit({
 
 // Apply rate limiters
 app.use("/api/", generalLimiter);
-app.use("/api/auth", authLimiter);
+// Strict auth limiter only on OTP / login — not on /me, profile, favorites
+app.use("/api/auth/otp", authLimiter);
+app.use("/api/auth/verify", authLimiter);
 
 /** * NOTE: Local 'uploads' directory logic removed.
  * Images are now handled by DigitalOcean Spaces via shopRoutes.

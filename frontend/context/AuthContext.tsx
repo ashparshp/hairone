@@ -17,6 +17,7 @@ import {
 import {
   clearSessionCache,
   readSessionCache,
+  shouldRefreshSession,
   writeSessionCache,
 } from '../utils/sessionCache';
 
@@ -56,11 +57,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       nextToken: string,
       nextUser: any,
       onboardingSkipped?: boolean,
+      markRefreshed = false,
+      previousRefreshedAt?: number,
     ) => {
       await writeSessionCache({
         token: nextToken,
         user: nextUser,
         onboardingSkipped,
+        refreshedAt: markRefreshed
+          ? Date.now()
+          : previousRefreshedAt,
       });
     };
 
@@ -73,12 +79,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .then(async (res) => {
           if (!res.data) return;
           setUser(res.data);
-          await persistSession(activeToken, res.data, onboardingSkipped);
+          await persistSession(activeToken, res.data, onboardingSkipped, true);
         })
         .catch(async (err) => {
           const status = err?.response?.status;
           if (status === 401 || status === 403) {
             await clearSession();
+          } else if (status === 429) {
+            // Rate limited — keep cache; try again after TTL
+            if (__DEV__) {
+              console.log('Background /auth/me rate-limited; using cache');
+            }
           } else if (__DEV__) {
             console.log(
               'Background /auth/me failed; keeping cached session',
@@ -99,7 +110,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setOnboardingDismissed(Boolean(session.onboardingSkipped));
           setOnboardingCheckDone(true);
           setIsLoading(false);
-          refreshMeInBackground(session.token, session.onboardingSkipped);
+          if (shouldRefreshSession(session)) {
+            refreshMeInBackground(session.token, session.onboardingSkipped);
+          }
           return;
         }
 
@@ -131,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setOnboardingCheckDone(true);
             setIsLoading(false);
 
-            void persistSession(storedToken, parsed, skipped);
+            void persistSession(storedToken, parsed, skipped, false);
             refreshMeInBackground(storedToken, skipped);
             return;
           } catch {
@@ -151,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               : false;
             setUser(res.data);
             setOnboardingDismissed(skipped);
-            await persistSession(storedToken, res.data, skipped);
+            await persistSession(storedToken, res.data, skipped, true);
           } catch {
             await clearSession();
           }
@@ -203,10 +216,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await setOnboardingSkipped(userId);
       if (token && user) {
+        const existing = await readSessionCache();
         await writeSessionCache({
           token,
           user,
           onboardingSkipped: true,
+          refreshedAt: existing?.refreshedAt,
         });
       }
     } catch (e) {
@@ -267,6 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       token: newToken,
       user: newUser,
       onboardingSkipped: skipped,
+      refreshedAt: Date.now(),
     });
   }, []);
 

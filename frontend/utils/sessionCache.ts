@@ -7,7 +7,12 @@ export type SessionCache = {
   token: string;
   user: any;
   onboardingSkipped?: boolean;
+  /** When /auth/me last succeeded — used to skip refresh spam */
+  refreshedAt?: number;
 };
+
+/** Skip background /me if we refreshed within this window */
+export const SESSION_REFRESH_TTL_MS = 5 * 60 * 1000;
 
 export async function readSessionCache(): Promise<SessionCache | null> {
   try {
@@ -22,6 +27,12 @@ export async function readSessionCache(): Promise<SessionCache | null> {
   } catch {
     return null;
   }
+}
+
+export function shouldRefreshSession(session: SessionCache | null): boolean {
+  if (!session?.token) return true;
+  if (!session.refreshedAt) return true;
+  return Date.now() - session.refreshedAt > SESSION_REFRESH_TTL_MS;
 }
 
 export async function writeSessionCache(session: SessionCache): Promise<void> {
