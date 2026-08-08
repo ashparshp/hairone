@@ -1,6 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
+  Text,
   Pressable,
   StyleSheet,
   Platform,
@@ -9,8 +10,6 @@ import {
 } from "react-native";
 import Animated, {
   Easing,
-  Extrapolation,
-  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -24,15 +23,9 @@ const INDICATOR_WIDTH = 24;
 const INDICATOR_HEIGHT = 3;
 const BAR_PAD_H = 4;
 
-/** Smooth, non-bouncy easing — feels more intentional than spring */
-const MOVE = {
-  duration: 340,
-  easing: Easing.bezier(0.32, 0.72, 0, 1),
-};
-
-const FADE = {
-  duration: 220,
-  easing: Easing.out(Easing.cubic),
+const SNAP = {
+  duration: 160,
+  easing: Easing.out(Easing.quad),
 };
 
 export type AppTabItem = {
@@ -53,120 +46,16 @@ type AppTabBarProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-function TabButton({
-  item,
-  isActive,
-  activeColor,
-  inactiveColor,
-  onPress,
-}: {
-  item: AppTabItem;
-  isActive: boolean;
-  activeColor: string;
-  inactiveColor: string;
-  onPress: () => void;
-}) {
-  const progress = useSharedValue(isActive ? 1 : 0);
-  const pressed = useSharedValue(0);
-
-  useEffect(() => {
-    progress.value = withTiming(isActive ? 1 : 0, FADE);
-  }, [isActive, progress]);
-
-  const contentStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    return {
-      transform: [
-        { translateY: interpolate(p, [0, 1], [1.5, 0]) },
-        {
-          scale: interpolate(p, [0, 1], [0.96, 1]) * (1 - pressed.value * 0.06),
-        },
-      ],
-    };
-  });
-
-  const activeLayer = useAnimatedStyle(() => ({
-    opacity: progress.value,
-  }));
-
-  const inactiveLayer = useAnimatedStyle(() => ({
-    opacity: 1 - progress.value,
-  }));
-
-  const labelActive = useAnimatedStyle(() => ({
-    opacity: progress.value,
-  }));
-
-  const labelInactive = useAnimatedStyle(() => ({
-    opacity: 1 - progress.value,
-  }));
-
-  const Icon = item.icon;
-
-  return (
-    <Pressable
-      onPress={onPress}
-      onPressIn={() => {
-        pressed.value = withTiming(1, { duration: 90 });
-      }}
-      onPressOut={() => {
-        pressed.value = withTiming(0, { duration: 160 });
-      }}
-      style={styles.tab}
-      accessibilityRole="tab"
-      accessibilityLabel={item.label}
-      accessibilityState={{ selected: isActive }}
-    >
-      <Animated.View style={[styles.tabContent, contentStyle]}>
-        <View style={styles.iconStack}>
-          <Animated.View style={[styles.iconLayer, inactiveLayer]}>
-            <Icon size={22} color={inactiveColor} strokeWidth={2} />
-          </Animated.View>
-          <Animated.View style={[styles.iconLayer, activeLayer]}>
-            <Icon size={22} color={activeColor} strokeWidth={2.35} />
-          </Animated.View>
-        </View>
-
-        <View style={styles.labelStack}>
-          <Animated.Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-            style={[styles.label, styles.labelBase, { color: inactiveColor }, labelInactive]}
-          >
-            {item.label}
-          </Animated.Text>
-          <Animated.Text
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.85}
-            style={[
-              styles.label,
-              styles.labelBase,
-              styles.labelActive,
-              { color: activeColor },
-              labelActive,
-            ]}
-          >
-            {item.label}
-          </Animated.Text>
-        </View>
-
-        <View style={styles.indicatorSpacer} />
-      </Animated.View>
-    </Pressable>
-  );
-}
-
 export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 10);
 
-  const activeRoute = state.routes[state.index]?.name;
+  const routeName = state.routes[state.index]?.name as string | undefined;
+  const [selectedRoute, setSelectedRoute] = useState(routeName);
   const activeTabIndex = Math.max(
     0,
-    tabs.findIndex((t) => t.routeName === activeRoute),
+    tabs.findIndex((t) => t.routeName === (selectedRoute ?? routeName)),
   );
 
   const barWidth = useSharedValue(0);
@@ -174,41 +63,37 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
   const toIndex = useSharedValue(activeTabIndex);
   const moveProgress = useSharedValue(1);
 
-  useEffect(() => {
+  const runIndicatorTo = (next: number) => {
     const visual =
       fromIndex.value +
       (toIndex.value - fromIndex.value) * moveProgress.value;
     fromIndex.value = visual;
-    toIndex.value = activeTabIndex;
+    toIndex.value = next;
     moveProgress.value = 0;
-    moveProgress.value = withTiming(1, MOVE);
-  }, [activeTabIndex, fromIndex, moveProgress, toIndex]);
+    moveProgress.value = withTiming(1, SNAP);
+  };
+
+  useEffect(() => {
+    if (!routeName || routeName === selectedRoute) return;
+    setSelectedRoute(routeName);
+    const idx = tabs.findIndex((t) => t.routeName === routeName);
+    if (idx >= 0) runIndicatorTo(idx);
+  }, [routeName]);
 
   const indicatorStyle = useAnimatedStyle(() => {
     const inner = Math.max(barWidth.value - BAR_PAD_H * 2, 0);
     const tabW = tabs.length > 0 ? inner / tabs.length : 0;
     const p = moveProgress.value;
 
-    const centerOf = (index: number) =>
-      BAR_PAD_H + index * tabW + tabW / 2;
-
-    const fromC = centerOf(fromIndex.value);
-    const toC = centerOf(toIndex.value);
-    const center = fromC + (toC - fromC) * p;
-
-    const distance = Math.abs(toIndex.value - fromIndex.value);
-    const stretch = interpolate(
-      p,
-      [0, 0.4, 1],
-      [1, 1 + Math.min(distance, 2.5) * 0.65, 1],
-      Extrapolation.CLAMP,
-    );
-    const width = INDICATOR_WIDTH * stretch;
+    const centerOf = (index: number) => BAR_PAD_H + index * tabW + tabW / 2;
+    const center =
+      centerOf(fromIndex.value) +
+      (centerOf(toIndex.value) - centerOf(fromIndex.value)) * p;
 
     return {
-      width,
+      width: INDICATOR_WIDTH,
       opacity: barWidth.value > 0 ? 1 : 0,
-      transform: [{ translateX: center - width / 2 }],
+      transform: [{ translateX: center - INDICATOR_WIDTH / 2 }],
     };
   });
 
@@ -226,11 +111,11 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
             ...Platform.select({
               ios: {
                 shadowColor: colors.shadow,
-                shadowOffset: { width: 0, height: 10 },
-                shadowOpacity: 0.12,
-                shadowRadius: 20,
+                shadowOffset: { width: 0, height: 8 },
+                shadowOpacity: 0.1,
+                shadowRadius: 16,
               },
-              android: { elevation: 12 },
+              android: { elevation: 10 },
             }),
           },
         ]}
@@ -238,10 +123,18 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
           barWidth.value = e.nativeEvent.layout.width;
         }}
       >
-        {tabs.map((item) => {
-          const isActive = item.routeName === activeRoute;
+        {tabs.map((item, index) => {
+          const isActive = item.routeName === selectedRoute;
+          const Icon = item.icon;
+          const color = isActive ? colors.tint : colors.iconInactive;
 
           const onPress = () => {
+            if (item.routeName === selectedRoute) return;
+
+            // Update UI immediately — don't wait for screen change
+            setSelectedRoute(item.routeName);
+            runIndicatorTo(index);
+
             const target = state.routes.find(
               (r: any) => r.name === item.routeName,
             );
@@ -251,7 +144,7 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
               canPreventDefault: true,
             });
 
-            if (!isActive && !event.defaultPrevented) {
+            if (!event.defaultPrevented) {
               if (Platform.OS !== "web") {
                 Haptics.selectionAsync().catch(() => {});
               }
@@ -260,14 +153,38 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
           };
 
           return (
-            <TabButton
+            <Pressable
               key={item.id}
-              item={item}
-              isActive={isActive}
-              activeColor={colors.tint}
-              inactiveColor={colors.iconInactive}
               onPress={onPress}
-            />
+              style={({ pressed }) => [
+                styles.tab,
+                pressed && { opacity: 0.7 },
+              ]}
+              accessibilityRole="tab"
+              accessibilityLabel={item.label}
+              accessibilityState={{ selected: isActive }}
+            >
+              <Icon
+                size={22}
+                color={color}
+                strokeWidth={isActive ? 2.35 : 2}
+              />
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+                style={[
+                  styles.label,
+                  {
+                    color,
+                    fontWeight: isActive ? "700" : "500",
+                  },
+                ]}
+              >
+                {item.label}
+              </Text>
+              <View style={styles.indicatorSpacer} />
+            </Pressable>
           );
         })}
 
@@ -308,45 +225,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    gap: 4,
     minHeight: 48,
     zIndex: 1,
-  },
-  tabContent: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    width: "100%",
-  },
-  iconStack: {
-    width: 24,
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconLayer: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  labelStack: {
-    height: 13,
-    width: "100%",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  labelBase: {
-    position: "absolute",
-    left: 0,
-    right: 0,
   },
   label: {
     fontSize: 10,
     letterSpacing: 0.1,
     textAlign: "center",
-    fontWeight: "500",
-  },
-  labelActive: {
-    fontWeight: "700",
+    width: "100%",
   },
   indicatorSpacer: {
     width: INDICATOR_WIDTH,
