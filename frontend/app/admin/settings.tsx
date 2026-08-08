@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
   TextInput,
   ScrollView,
 } from "react-native";
@@ -20,6 +19,8 @@ import {
   AdminSectionLabel,
 } from "../../components/admin/AdminUI";
 import { Spacing } from "../../constants/Spacing";
+
+type SaveState = "idle" | "saving" | "saved" | "error";
 
 type PaymentsStatus = {
   connected: boolean;
@@ -79,7 +80,9 @@ export default function AdminSettings() {
   const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveLabel, setSaveLabel] = useState("Save changes");
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [adminCommission, setAdminCommission] = useState("");
   const [userDiscount, setUserDiscount] = useState("");
@@ -88,7 +91,20 @@ export default function AdminSettings() {
 
   useEffect(() => {
     fetchConfig();
+    return () => {
+      if (resetTimer.current) clearTimeout(resetTimer.current);
+    };
   }, []);
+
+  const flashSaveState = (state: "saved" | "error", label: string) => {
+    setSaveState(state);
+    setSaveLabel(label);
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => {
+      setSaveState("idle");
+      setSaveLabel("Save changes");
+    }, 2200);
+  };
 
   const fetchConfig = async () => {
     try {
@@ -101,14 +117,16 @@ export default function AdminSettings() {
           setPayments(res.data.payments);
         }
       }
-    } catch (e) {
-      Alert.alert("Error", "Failed to fetch settings");
+    } catch {
+      // Keep screen usable; values stay empty until retry.
     } finally {
       setLoading(false);
     }
   };
 
   const handleSave = async () => {
+    if (saveState === "saving") return;
+
     const commission = parseFloat(adminCommission);
     const discount = parseFloat(userDiscount);
 
@@ -117,30 +135,38 @@ export default function AdminSettings() {
       Number.isFinite(discount) &&
       discount > commission
     ) {
-      Alert.alert(
-        "Invalid rates",
-        "User discount cannot exceed admin commission. Discount is funded from commission.",
-      );
+      flashSaveState("error", "Discount can’t exceed commission");
       return;
     }
 
-    setSaving(true);
+    setSaveState("saving");
+    setSaveLabel("Saving…");
     try {
       await api.put("/admin/config", {
         adminCommissionRate: commission,
         userDiscountRate: discount,
         maxCashBookingsPerMonth: parseInt(maxCashBookings, 10),
       });
-      Alert.alert("Success", "Settings updated successfully");
+      flashSaveState("saved", "Saved");
     } catch (e: any) {
-      Alert.alert(
-        "Error",
-        e.response?.data?.message || "Failed to update settings",
+      flashSaveState(
+        "error",
+        e.response?.data?.message || "Couldn’t save",
       );
-    } finally {
-      setSaving(false);
     }
   };
+
+  const buttonBg =
+    saveState === "saved"
+      ? colors.statusSuccess
+      : saveState === "error"
+        ? colors.statusDanger
+        : colors.tint;
+
+  const buttonTextColor =
+    saveState === "saved" || saveState === "error"
+      ? colors.white
+      : colors.actionPrimaryText;
 
   if (loading) {
     return (
@@ -282,23 +308,29 @@ export default function AdminSettings() {
         style={[
           styles.saveFab,
           {
-            backgroundColor: colors.tint,
+            backgroundColor: buttonBg,
             bottom: Math.max(insets.bottom, 12) + 8,
-            shadowColor: colors.tint,
+            shadowColor: buttonBg,
           },
         ]}
         onPress={handleSave}
-        disabled={saving}
+        disabled={saveState === "saving"}
         activeOpacity={0.9}
       >
-        {saving ? (
-          <ActivityIndicator color={colors.actionPrimaryText} />
+        {saveState === "saving" ? (
+          <ActivityIndicator color={buttonTextColor} />
         ) : (
-          <Text
-            style={[styles.saveText, { color: colors.actionPrimaryText }]}
-          >
-            Save changes
-          </Text>
+          <View style={styles.saveInner}>
+            {saveState === "saved" ? (
+              <CheckCircle2 size={18} color={buttonTextColor} />
+            ) : null}
+            {saveState === "error" ? (
+              <AlertCircle size={18} color={buttonTextColor} />
+            ) : null}
+            <Text style={[styles.saveText, { color: buttonTextColor }]}>
+              {saveLabel}
+            </Text>
+          </View>
         )}
       </TouchableOpacity>
     </AdminScreen>
@@ -405,6 +437,11 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 6,
     zIndex: 10,
+  },
+  saveInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   saveText: {
     fontSize: 16,
