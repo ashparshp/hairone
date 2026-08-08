@@ -35,21 +35,12 @@ const DEFAULT_SERVICES = [
   { name: "Head Massage", price: 249, duration: 20, isAvailable: true },
 ];
 
-/** Match existing Test shop so seeded salons show in the same nearby radius. */
+/** Same location as the existing Test shop. */
 const SEED_LOCATION = {
-  area: "Amliyashikara, Uttar Pradesh 228001",
+  address: "Amliyashikara, Uttar Pradesh 228001",
   lat: 26.3059831,
   lng: 82.2708325,
 };
-
-/** Tiny offsets (~50–150m) so shops stay near Test without stacking on one pin. */
-function nearSeed(dLat, dLng) {
-  return {
-    address: SEED_LOCATION.area,
-    lat: Number((SEED_LOCATION.lat + dLat).toFixed(7)),
-    lng: Number((SEED_LOCATION.lng + dLng).toFixed(7)),
-  };
-}
 
 /** Distinct Unsplash source URLs — each salon gets unique cover + gallery. */
 const SALONS = [
@@ -58,7 +49,9 @@ const SALONS = [
     ownerName: "Arjun Mehta",
     name: "The Fade Room",
     type: "male",
-    ...nearSeed(0.0004, 0.0002),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.8,
     reviewCount: 124,
     cover:
@@ -74,7 +67,9 @@ const SALONS = [
     ownerName: "Priya Sharma",
     name: "Luxe Locks Studio",
     type: "female",
-    ...nearSeed(-0.0003, 0.0005),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.6,
     reviewCount: 89,
     cover:
@@ -90,7 +85,9 @@ const SALONS = [
     ownerName: "Kabir Singh",
     name: "Urban Cuts & Co",
     type: "unisex",
-    ...nearSeed(0.0006, -0.0004),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.5,
     reviewCount: 67,
     cover:
@@ -106,7 +103,9 @@ const SALONS = [
     ownerName: "Sneha Kapoor",
     name: "Glow & Grace Salon",
     type: "female",
-    ...nearSeed(-0.0005, -0.0002),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.9,
     reviewCount: 210,
     cover:
@@ -122,7 +121,9 @@ const SALONS = [
     ownerName: "Dev Patel",
     name: "Classic Barbershop",
     type: "male",
-    ...nearSeed(0.0002, -0.0006),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.4,
     reviewCount: 56,
     cover:
@@ -138,7 +139,9 @@ const SALONS = [
     ownerName: "Anika Verma",
     name: "Mirror Mirror Beauty",
     type: "unisex",
-    ...nearSeed(0.0008, 0.0003),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.7,
     reviewCount: 143,
     cover:
@@ -154,7 +157,9 @@ const SALONS = [
     ownerName: "Rahul Joshi",
     name: "Trim Theory",
     type: "male",
-    ...nearSeed(-0.0007, 0.0004),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.3,
     reviewCount: 41,
     cover:
@@ -170,7 +175,9 @@ const SALONS = [
     ownerName: "Isha Nair",
     name: "Silk & Scissors",
     type: "female",
-    ...nearSeed(0.0001, 0.0007),
+    address: SEED_LOCATION.address,
+    lat: SEED_LOCATION.lat,
+    lng: SEED_LOCATION.lng,
     rating: 4.6,
     reviewCount: 98,
     cover:
