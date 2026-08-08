@@ -133,11 +133,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // If NOT logged in and trying to access app -> Go to Login
     if (!user && !inAuthGroup) {
       router.replace('/(auth)/login');
+      return;
     }
-    else if (user && needsOnboarding && !onOnboarding) {
-      router.replace('/(auth)/onboarding' as any);
+
+    if (!user) return;
+
+    // Incomplete profile -> stay on / send to onboarding.
+    // Must return here so we don't immediately bounce back to home.
+    if (needsOnboarding) {
+      if (!onOnboarding) {
+        router.replace('/(auth)/onboarding' as any);
+      }
+      return;
     }
-    else if (user && inAuthGroup) {
+
+    // Logged in + onboarding done, but still in auth stack -> enter app
+    if (inAuthGroup) {
       if (user.role === 'admin') {
         router.replace('/admin/(tabs)' as any);
       } else if (user.role === 'owner') {
@@ -146,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.replace('/(tabs)/home');
       }
     }
-  }, [user, isLoading, onboardingCheckDone, needsOnboarding, segments]);
+  }, [user, isLoading, onboardingCheckDone, needsOnboarding, segments, router]);
 
   // 3. Login Function (Saves to Storage)
   const login = React.useCallback(async (newToken: string, newUser: any) => {

@@ -56,7 +56,8 @@ function AppContent() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="salon" />
         <Stack.Screen name="wallet" />
-        <Stack.Screen name="support" />
+        <Stack.Screen name="support/index" />
+        <Stack.Screen name="support/[id]" />
         <Stack.Screen name="admin" />
       </Stack>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
