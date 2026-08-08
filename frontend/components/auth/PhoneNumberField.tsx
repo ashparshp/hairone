@@ -32,16 +32,7 @@ export default function PhoneNumberField({
         },
       ]}
     >
-      <View
-        style={[
-          styles.prefixWrap,
-          {
-            backgroundColor: isDark ? colors.card : "#E5E7EB",
-          },
-        ]}
-      >
-        <Text style={[styles.prefix, { color: colors.text }]}>+91</Text>
-      </View>
+      <Text style={[styles.prefix, { color: colors.text }]}>+91</Text>
       <TextInput
         style={[styles.input, { color: colors.text }]}
         placeholder="Enter mobile number"
@@ -73,20 +64,17 @@ const styles = StyleSheet.create({
     minHeight: 56,
     overflow: "hidden",
   },
-  prefixWrap: {
-    paddingHorizontal: Spacing.lg,
-    alignSelf: "stretch",
-    justifyContent: "center",
-  },
   prefix: {
     fontSize: 16,
     fontWeight: "700",
+    paddingLeft: Spacing.lg,
   },
   input: {
     flex: 1,
     fontSize: 16,
     fontWeight: "500",
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.lg,
   },
 });
+

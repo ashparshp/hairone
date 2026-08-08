@@ -25,25 +25,29 @@ export default function LoginHero({ children, sheetColor }: LoginHeroProps) {
   ) as [string, string, ...string[]];
 
   return (
-    <View style={[styles.wrap, { height: heroHeight + 48 }]}>
+    <View style={[styles.wrap, { height: heroHeight + 40, backgroundColor: sheetColor }]}>
+      {/* Extend past the wave start so no hairline seam shows */}
       <LinearGradient
         colors={gradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[styles.hero, { height: heroHeight, paddingTop: insets.top }]}
+        style={[
+          styles.hero,
+          { height: heroHeight + 4, paddingTop: insets.top },
+        ]}
       >
         <View style={styles.heroContent}>{children}</View>
       </LinearGradient>
 
       <Svg
         width="100%"
-        height={80}
-        viewBox="0 0 390 80"
+        height={88}
+        viewBox="0 0 390 88"
         preserveAspectRatio="none"
-        style={[styles.wave, { top: heroHeight - 52 }]}
+        style={[styles.wave, { top: heroHeight - 56 }]}
       >
         <Path
-          d="M0 48 C 80 48 110 14 195 14 C 280 14 310 48 390 48 L390 80 L0 80 Z"
+          d="M0 52 C 80 52 110 18 195 18 C 280 18 310 52 390 52 L390 88 L0 88 Z"
           fill={sheetColor}
         />
       </Svg>
@@ -55,6 +59,7 @@ const styles = StyleSheet.create({
   wrap: {
     width: "100%",
     position: "relative",
+    overflow: "hidden",
   },
   hero: {
     width: "100%",
@@ -65,12 +70,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
-    paddingBottom: 28,
+    paddingBottom: 36,
     zIndex: 1,
   },
   wave: {
     position: "absolute",
     left: 0,
     right: 0,
+    zIndex: 2,
   },
 });
