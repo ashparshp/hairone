@@ -35,16 +35,30 @@ const DEFAULT_SERVICES = [
   { name: "Head Massage", price: 249, duration: 20, isAvailable: true },
 ];
 
+/** Match existing Test shop so seeded salons show in the same nearby radius. */
+const SEED_LOCATION = {
+  area: "Amliyashikara, Uttar Pradesh 228001",
+  lat: 26.3059831,
+  lng: 82.2708325,
+};
+
+/** Tiny offsets (~50–150m) so shops stay near Test without stacking on one pin. */
+function nearSeed(dLat, dLng) {
+  return {
+    address: SEED_LOCATION.area,
+    lat: Number((SEED_LOCATION.lat + dLat).toFixed(7)),
+    lng: Number((SEED_LOCATION.lng + dLng).toFixed(7)),
+  };
+}
+
 /** Distinct Unsplash source URLs — each salon gets unique cover + gallery. */
 const SALONS = [
   {
     phone: "9000000001",
     ownerName: "Arjun Mehta",
     name: "The Fade Room",
-    address: "12 Khan Market, New Delhi",
     type: "male",
-    lat: 28.6002,
-    lng: 77.227,
+    ...nearSeed(0.0004, 0.0002),
     rating: 4.8,
     reviewCount: 124,
     cover:
@@ -59,10 +73,8 @@ const SALONS = [
     phone: "9000000002",
     ownerName: "Priya Sharma",
     name: "Luxe Locks Studio",
-    address: "45 Sector 18, Noida",
     type: "female",
-    lat: 28.5708,
-    lng: 77.3261,
+    ...nearSeed(-0.0003, 0.0005),
     rating: 4.6,
     reviewCount: 89,
     cover:
@@ -77,10 +89,8 @@ const SALONS = [
     phone: "9000000003",
     ownerName: "Kabir Singh",
     name: "Urban Cuts & Co",
-    address: "8 Hauz Khas Village, New Delhi",
     type: "unisex",
-    lat: 28.5494,
-    lng: 77.2001,
+    ...nearSeed(0.0006, -0.0004),
     rating: 4.5,
     reviewCount: 67,
     cover:
@@ -95,10 +105,8 @@ const SALONS = [
     phone: "9000000004",
     ownerName: "Sneha Kapoor",
     name: "Glow & Grace Salon",
-    address: "22 MG Road, Gurugram",
     type: "female",
-    lat: 28.4793,
-    lng: 77.0805,
+    ...nearSeed(-0.0005, -0.0002),
     rating: 4.9,
     reviewCount: 210,
     cover:
@@ -113,10 +121,8 @@ const SALONS = [
     phone: "9000000005",
     ownerName: "Dev Patel",
     name: "Classic Barbershop",
-    address: "3 Connaught Place, New Delhi",
     type: "male",
-    lat: 28.6315,
-    lng: 77.2167,
+    ...nearSeed(0.0002, -0.0006),
     rating: 4.4,
     reviewCount: 56,
     cover:
@@ -131,10 +137,8 @@ const SALONS = [
     phone: "9000000006",
     ownerName: "Anika Verma",
     name: "Mirror Mirror Beauty",
-    address: "17 Saket Select City, New Delhi",
     type: "unisex",
-    lat: 28.5245,
-    lng: 77.2066,
+    ...nearSeed(0.0008, 0.0003),
     rating: 4.7,
     reviewCount: 143,
     cover:
@@ -149,10 +153,8 @@ const SALONS = [
     phone: "9000000007",
     ownerName: "Rahul Joshi",
     name: "Trim Theory",
-    address: "9 Cyber Hub, Gurugram",
     type: "male",
-    lat: 28.495,
-    lng: 77.0888,
+    ...nearSeed(-0.0007, 0.0004),
     rating: 4.3,
     reviewCount: 41,
     cover:
@@ -167,10 +169,8 @@ const SALONS = [
     phone: "9000000008",
     ownerName: "Isha Nair",
     name: "Silk & Scissors",
-    address: "31 Vasant Kunj, New Delhi",
     type: "female",
-    lat: 28.5205,
-    lng: 77.155,
+    ...nearSeed(0.0001, 0.0007),
     rating: 4.6,
     reviewCount: 98,
     cover:
