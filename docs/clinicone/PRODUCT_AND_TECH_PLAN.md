@@ -2,7 +2,7 @@
 
 **Working name:** ClinicOne  
 **Package id:** `com.clinicone.app`  
-**Status:** Phase 0 in progress — implementation started in sibling repo `../clinicone`  
+**Status:** v1 complete after audit hardening (auth ownership, managers, schedule breaks, suspend, jobs, client parity fixes)
 **Based on:** HairOne (Expo + Express + MongoDB salon marketplace)  
 **Goal:** Rebuild the same marketplace concept for medical clinics, ~99% similar product shape, with native mobile + Rust backend + portable PostgreSQL.
 
@@ -129,7 +129,7 @@ If you want Supabase Auth for OTP later, wrap it behind the Rust API so the clie
 
 1. **Patient login:** enter phone → OTP → JWT → home.
 2. **Clinic staff login:** same OTP path; role claims loaded from memberships.
-3. **Platform admin:** same OTP path; `platform_admin` flag / role table.
+3. **Platform admin:** same OTP path; membership in `platform_admins`. **UI lives only in `apps/admin` (Next.js)** — not in mobile apps. Admin APIs are under `/api/v1/admin/*` and require server-side admin checks (JWT + DB membership).
 4. **Token model:** short-lived access JWT + refresh token (or rotating refresh); `token_version` invalidate on logout / suspend (HairOne pattern).
 
 ---
@@ -521,14 +521,22 @@ services      consultations + doctor assignment
 appointments  booking, slots, status machine
 payments      Razorpay orders, webhooks, registration fees
 settlements   online payout aggregation
-admin         config, approvals, finance
-support       tickets
+admin         config, approvals, finance (`/api/v1/admin/*` only)
+support       tickets (patient/clinic on `/api/v1/support/*`; staff on `/api/v1/admin/support/*`)
 notifications SMS / WhatsApp / email adapters
 ```
+
+Clients:
+
+| Surface | Scope |
+|---------|--------|
+| Android / iOS | Patients + clinic staff (clinic_admin / manager / doctor) |
+| `apps/admin` Next.js | Platform admin only |
 
 ### API style
 
 REST + JSON under `/api/v1/...`  
+Admin mutations must use `/api/v1/admin/...` suffixes; never reuse patient/clinic routes for privileged actions.  
 OpenAPI generated from Rust (utoipa or similar) → Android client generation optional.
 
 Idempotency keys on payment and booking create endpoints.
