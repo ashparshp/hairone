@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, Clock, MapPin, Phone, QrCode, RefreshCw, Star, X, CheckCircle } from 'lucide-react-native';
+import { Calendar, Clock, MapPin, Phone, QrCode, RefreshCw, Star, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, RefreshControl } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -161,19 +161,23 @@ export default function BookingsScreen() {
 
   // --- CANCELLATION LOGIC ---
   const initiateCancel = (booking: any) => {
-    const creditAmount = getCancelCreditPreview(booking);
     const bookingDateTime = parseBookingDateTime(booking.date, booking.startTime);
     const hoursUntil = (bookingDateTime.getTime() - Date.now()) / (1000 * 60 * 60);
     const isLate = hoursUntil < 2;
+    const rawCredit = getCancelCreditPreview(booking);
+    // Match server: no wallet credit inside the 2-hour late window.
+    const creditAmount = isLate ? 0 : rawCredit;
 
     setSelectedBooking(booking);
     setCancelData({
-        title: isLate ? "Late Cancellation" : "Cancel Booking",
+        title: isLate ? "Late cancellation" : "Cancel booking",
         message: isLate
-          ? "This booking starts in less than 2 hours. Are you sure you want to cancel?"
+          ? rawCredit > 0
+            ? "This starts in less than 2 hours. You can still cancel, but prepaid amounts will not be credited back."
+            : "This starts in less than 2 hours. Frequent late cancellations may flag your account."
           : creditAmount > 0
-            ? "Are you sure you want to cancel? The amount will be credited to your HairOne account for future bookings."
-            : "Are you sure you want to cancel this booking? Frequent cancellations may flag your account.",
+            ? "Cancel this booking? The prepaid amount will be credited to your HairOne account."
+            : "Cancel this booking? Frequent cancellations may flag your account.",
         creditAmount,
         isLate,
     });
@@ -497,43 +501,32 @@ const handleMap = (lat: number, lng: number, label: string) => {
     <Modal visible={cancelModalVisible} transparent animationType="fade">
         <View style={styles.modalOverlay}>
             <View style={[styles.alertContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                <View style={[
-                    styles.alertIconBox, 
-                    { backgroundColor: cancelData.isLate ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)' }
-                ]}>
-                    {cancelData.isLate ? (
-                        <AlertTriangle size={32} color="#ef4444" />
-                    ) : (
-                        <CheckCircle size={32} color="#10b981" />
-                    )}
-                </View>
+                <Text style={[styles.heading2, { textAlign: 'center', color: colors.text}]}>{cancelData.title}</Text>
                 
-                <Text style={[styles.heading2, {marginTop: 16, textAlign: 'center', color: colors.text}]}>{cancelData.title}</Text>
-                
-                <Text style={{color: colors.textMuted, textAlign: 'center', marginTop: 8, marginBottom: 24, lineHeight: 20}}>
+                <Text style={{color: colors.textMuted, textAlign: 'center', marginTop: 10, marginBottom: 20, lineHeight: 20}}>
                     {cancelData.message}
                 </Text>
 
                 {cancelData.creditAmount > 0 && (
-                <View style={[styles.refundBox, {backgroundColor: theme === 'dark' ? '#020617' : '#f8fafc', borderColor: colors.border}]}>
-                    <Text style={{color: colors.textMuted, fontSize: 12, textTransform: 'uppercase'}}>Account credit</Text>
-                    <Text style={{color: colors.text, fontSize: 24, fontWeight: 'bold'}}>₹{cancelData.creditAmount.toFixed(2)}</Text>
+                <View style={[styles.refundBox, {backgroundColor: colors.surfaceSoft, borderColor: colors.border}]}>
+                    <Text style={{color: colors.textMuted, fontSize: 12}}>Account credit</Text>
+                    <Text style={{color: colors.text, fontSize: 22, fontWeight: '600'}}>₹{cancelData.creditAmount.toFixed(2)}</Text>
                 </View>
                 )}
 
                 <View style={{flexDirection: 'row', gap: 12, width: '100%'}}>
-                    <TouchableOpacity style={[styles.alertBtnSecondary, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]} onPress={() => setCancelModalVisible(false)}>
+                    <TouchableOpacity style={[styles.alertBtnSecondary, {backgroundColor: colors.surfaceStrong}]} onPress={() => setCancelModalVisible(false)}>
                         <Text style={{color: colors.text, fontWeight: '600'}}>Keep</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      style={[styles.alertBtnDestructive, { opacity: cancelling ? 0.6 : 1 }]}
+                      style={[styles.alertBtnDestructive, { backgroundColor: colors.statusDanger, opacity: cancelling ? 0.6 : 1 }]}
                       onPress={confirmCancel}
                       disabled={cancelling}
                     >
                         {cancelling ? (
-                          <ActivityIndicator color="#ffffff" />
+                          <ActivityIndicator color={colors.actionOnDanger} />
                         ) : (
-                          <Text style={{color: '#ffffff', fontWeight: 'bold'}}>Yes, Cancel</Text>
+                          <Text style={{color: colors.actionOnDanger, fontWeight: '600'}}>Cancel booking</Text>
                         )}
                     </TouchableOpacity>
                 </View>

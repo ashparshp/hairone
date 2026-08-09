@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const Booking = require("../models/Booking");
 const Barber = require("../models/Barber");
 const Shop = require("../models/Shop");
@@ -33,7 +34,7 @@ const roundMoney = (amount) =>
 const buildCashBookingCountQuery = (userId, monthStart, monthEnd) => ({
   userId,
   $or: [{ paymentMethod: "cash" }, { paymentMethod: "CASH" }],
-  status: { $ne: "cancelled" },
+  status: { $nin: ["cancelled", "no-show", "missed"] },
   date: { $gte: monthStart, $lte: monthEnd },
 });
 
@@ -92,8 +93,8 @@ const { userOwnsShop } = require("../utils/shopUtils");
 const isOwnerOfShop = (user, shopId) => userOwnsShop(user, shopId);
 
 const generateUniqueBookingKey = async (session) => {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const key = Math.floor(1000 + Math.random() * 9000).toString();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const key = crypto.randomInt(1000, 10000).toString();
     const exists = await Booking.exists({ bookingKey: key }).session(session);
     if (!exists) return key;
   }

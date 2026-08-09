@@ -9,11 +9,21 @@ const {
   incrementCancellationCount,
   incrementNoShowCount,
 } = require("../utils/incidentUtils");
-const { cancelBookingRecord } = require("../services/bookingCancellationService");
+const {
+  cancelBookingRecord,
+  markBookingNoShow,
+} = require("../services/bookingCancellationService");
 const {
   getTransitionError,
   isInactiveBookingStatus,
 } = require("../utils/bookingStatusUtils");
+const { error: logError } = require("../utils/logger");
+
+const stripBookingKey = (doc) => {
+  const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+  delete obj.bookingKey;
+  return obj;
+};
 const { checkRateLimit } = require("../utils/rateLimitUtils");
 const {
   BookingServiceError,
@@ -32,7 +42,8 @@ const {
 const buildCashBookingCountQuery = (userId, monthStart, monthEnd) => ({
   userId,
   $or: [{ paymentMethod: "cash" }, { paymentMethod: "CASH" }],
-  status: { $ne: "cancelled" },
+  // No-shows / misses shouldn't burn the monthly cash quota.
+  status: { $nin: ["cancelled", "no-show", "missed"] },
   date: { $gte: monthStart, $lte: monthEnd },
 });
 
@@ -168,10 +179,18 @@ exports.cancelBooking = async (req, res) => {
       });
     }
 
+    if (booking.status === "checked-in") {
+      await session.abortTransaction();
+      return res.status(400).json({
+        message:
+          "Checked-in bookings cannot be cancelled. Ask the salon to complete or mark no-show.",
+      });
+    }
+
     if (NON_CANCELLABLE_STATUSES.includes(booking.status)) {
       await session.abortTransaction();
       return res.status(400).json({
-        message: "Completed bookings cannot be cancelled.",
+        message: "This booking can no longer be cancelled.",
       });
     }
 
@@ -190,7 +209,7 @@ exports.cancelBooking = async (req, res) => {
 
     await session.commitTransaction();
 
-    const response = booking.toObject();
+    const response = stripBookingKey(booking);
     response.walletCreditIssued = walletCreditIssued;
     if (walletCreditIssued > 0) {
       response.walletCreditMessage = `₹${walletCreditIssued} credited to your account`;
@@ -199,7 +218,7 @@ exports.cancelBooking = async (req, res) => {
     res.json(response);
   } catch (e) {
     if (session.inTransaction()) await session.abortTransaction();
-    console.error(e);
+    logError("cancelBooking failed", { err: e, bookingId: req.params.id });
     if (e.status) {
       return res.status(e.status).json({ message: e.message });
     }
@@ -281,7 +300,7 @@ exports.updateBookingStatus = async (req, res) => {
     const previousStatus = booking.status;
     if (previousStatus === status) {
       await session.abortTransaction();
-      return res.json(booking);
+      return res.json(stripBookingKey(booking));
     }
 
     if (booking.settlementStatus === "SETTLED") {
@@ -330,7 +349,26 @@ exports.updateBookingStatus = async (req, res) => {
       const { booking: cancelledBooking, walletCreditIssued } =
         await cancelBookingRecord(booking, { session });
       await session.commitTransaction();
-      const response = cancelledBooking.toObject();
+      const response = stripBookingKey(cancelledBooking);
+      response.walletCreditIssued = walletCreditIssued;
+      return res.json(response);
+    }
+
+    if (status === "no-show") {
+      const { booking: noShowBooking, walletCreditIssued, alreadyNoShow } =
+        await markBookingNoShow(booking, { session });
+
+      if (
+        !alreadyNoShow &&
+        noShowBooking.userId &&
+        previousStatus !== "no-show" &&
+        previousStatus !== "missed"
+      ) {
+        await incrementNoShowCount(noShowBooking.userId, session);
+      }
+
+      await session.commitTransaction();
+      const response = stripBookingKey(noShowBooking);
       response.walletCreditIssued = walletCreditIssued;
       return res.json(response);
     }
@@ -339,20 +377,14 @@ exports.updateBookingStatus = async (req, res) => {
     booking.activeBooking = !isInactiveBookingStatus(status);
     await booking.save({ session });
 
-    if (
-      status === "no-show" &&
-      booking.userId &&
-      previousStatus !== "no-show" &&
-      previousStatus !== "missed"
-    ) {
-      await incrementNoShowCount(booking.userId, session);
-    }
-
     await session.commitTransaction();
-    res.json(booking);
+    res.json(stripBookingKey(booking));
   } catch (e) {
     if (session.inTransaction()) await session.abortTransaction();
-    console.error(e);
+    logError("updateBookingStatus failed", {
+      err: e,
+      bookingId: req.params.id,
+    });
     if (e.status) {
       return res.status(e.status).json({ message: e.message });
     }

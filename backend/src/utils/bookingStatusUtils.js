@@ -6,12 +6,13 @@ const TERMINAL_STATUSES = [
   "blocked",
 ];
 
-const CANCELLABLE_STATUSES = ["upcoming", "pending", "checked-in"];
+// Checked-in visits must complete or be marked no-show — not cancelled.
+const CANCELLABLE_STATUSES = ["upcoming", "pending"];
 
 const ALLOWED_TRANSITIONS = {
   pending: ["upcoming", "cancelled", "no-show"],
   upcoming: ["checked-in", "cancelled", "no-show"],
-  "checked-in": ["completed", "cancelled", "no-show"],
+  "checked-in": ["completed", "no-show"],
   blocked: [],
   completed: [],
   cancelled: [],

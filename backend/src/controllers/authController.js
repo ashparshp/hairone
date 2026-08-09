@@ -145,21 +145,33 @@ exports.updateProfile = async (req, res) => {
 exports.toggleFavorite = async (req, res) => {
   const { shopId } = req.body;
   const userId = req.user.id;
-  
+
+  if (!shopId) {
+    return res.status(400).json({ message: "shopId is required" });
+  }
+
   try {
     const user = await User.findById(userId);
-    const index = user.favorites.indexOf(shopId);
-    
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const shopIdStr = String(shopId);
+    const index = (user.favorites || []).findIndex(
+      (fav) => String(fav) === shopIdStr,
+    );
+
     if (index === -1) {
       user.favorites.push(shopId);
     } else {
       user.favorites.splice(index, 1);
     }
-    
+
     await user.save();
     res.json(user.favorites);
   } catch (e) {
-    res.status(500).json({ message: 'Failed to update favorites' });
+    console.error("toggleFavorite failed", e);
+    res.status(500).json({ message: "Failed to update favorites" });
   }
 };
 

@@ -1,9 +1,40 @@
 const User = require("../models/User");
 const Booking = require("../models/Booking");
 const WalletTransaction = require("../models/WalletTransaction");
+const { buildBookingWindowUTC } = require("../utils/dateUtils");
+const { error: logError } = require("../utils/logger");
+
+/** Prepaid cancel credit only when start is at least this far away. */
+const LATE_CANCEL_HOURS = 2;
+
+const CREDITABLE_BOOKING_STATUSES = ["upcoming", "pending", "checked-in"];
 
 const roundMoney = (amount) =>
   Math.round((amount + Number.EPSILON) * 100) / 100;
+
+const hoursUntilBookingStart = (booking) => {
+  if (!booking?.date || !booking?.startTime || !booking?.endTime) return null;
+  try {
+    const { startAt } = buildBookingWindowUTC(
+      booking.date,
+      booking.startTime,
+      booking.endTime,
+    );
+    return (startAt.getTime() - Date.now()) / (1000 * 60 * 60);
+  } catch (err) {
+    logError("hoursUntilBookingStart failed", {
+      bookingId: booking._id,
+      err,
+    });
+    return null;
+  }
+};
+
+const isLateCancelWindow = (booking) => {
+  const hoursUntil = hoursUntilBookingStart(booking);
+  if (hoursUntil == null) return false;
+  return hoursUntil < LATE_CANCEL_HOURS;
+};
 
 class WalletServiceError extends Error {
   constructor(status, message) {
@@ -130,9 +161,18 @@ const resolveWalletCredit = async (userId, finalPrice, options = {}) => {
   };
 };
 
-const getCancelCreditAmount = (booking) => {
+/**
+ * Prepaid amount to return as wallet credit.
+ * Cancel: skipped inside the late window (< 2h before start).
+ * No-show: always eligible (unused prepaid visit).
+ */
+const getCancelCreditAmount = (
+  booking,
+  { ignoreLateWindow = false } = {},
+) => {
   if (booking.cancelWalletCreditedAt) return 0;
-  if (!["upcoming", "pending", "checked-in"].includes(booking.status)) return 0;
+  if (!CREDITABLE_BOOKING_STATUSES.includes(booking.status)) return 0;
+  if (!ignoreLateWindow && isLateCancelWindow(booking)) return 0;
 
   const paymentMethod = (booking.paymentMethod || "CASH").toUpperCase();
   const finalPrice = roundMoney(booking.finalPrice ?? booking.totalPrice ?? 0);
@@ -152,13 +192,15 @@ const getCancelCreditAmount = (booking) => {
   return 0;
 };
 
-const creditBookingCancellation = async (booking, session = null) => {
-  if (!booking.userId) {
-    return booking.cancelWalletCreditAmount || 0;
-  }
-
-  const creditAmount = getCancelCreditAmount(booking);
-  if (creditAmount <= 0) {
+const claimAndCreditBookingWallet = async (
+  booking,
+  {
+    session = null,
+    creditAmount,
+    note,
+  },
+) => {
+  if (!booking.userId || creditAmount <= 0) {
     return booking.cancelWalletCreditAmount || 0;
   }
 
@@ -167,7 +209,7 @@ const creditBookingCancellation = async (booking, session = null) => {
       _id: booking._id,
       userId: { $ne: null },
       cancelWalletCreditedAt: { $exists: false },
-      status: { $in: ["upcoming", "pending", "checked-in"] },
+      status: { $in: CREDITABLE_BOOKING_STATUSES },
     },
     {
       $set: {
@@ -175,28 +217,71 @@ const creditBookingCancellation = async (booking, session = null) => {
         cancelWalletCreditAmount: creditAmount,
       },
     },
-    { session, returnDocument: 'after' },
+    { session, returnDocument: "after" },
   );
 
   if (!claimed) {
     return booking.cancelWalletCreditAmount || 0;
   }
 
-  await creditWallet(
-    booking.userId,
-    creditAmount,
-    {
-      reason: "booking_cancellation",
-      referenceType: "booking",
-      referenceId: booking._id,
-      note: `Cancellation credit for booking on ${booking.date} ${booking.startTime}`,
-    },
-    session,
-  );
+  try {
+    await creditWallet(
+      booking.userId,
+      creditAmount,
+      {
+        reason: "booking_cancellation",
+        referenceType: "booking",
+        referenceId: booking._id,
+        note,
+      },
+      session,
+    );
+  } catch (err) {
+    // Release claim so a retry can credit; never leave prepaid money stuck.
+    await Booking.updateOne(
+      {
+        _id: booking._id,
+        cancelWalletCreditedAt: claimed.cancelWalletCreditedAt,
+      },
+      {
+        $unset: {
+          cancelWalletCreditedAt: 1,
+          cancelWalletCreditAmount: 1,
+        },
+      },
+      { session },
+    );
+    logError("booking wallet credit failed after claim", {
+      bookingId: booking._id,
+      creditAmount,
+      err,
+    });
+    throw err;
+  }
 
   booking.cancelWalletCreditedAt = claimed.cancelWalletCreditedAt;
   booking.cancelWalletCreditAmount = creditAmount;
   return creditAmount;
+};
+
+const creditBookingCancellation = async (booking, session = null) => {
+  const creditAmount = getCancelCreditAmount(booking);
+  return claimAndCreditBookingWallet(booking, {
+    session,
+    creditAmount,
+    note: `Cancellation credit for booking on ${booking.date} ${booking.startTime}`,
+  });
+};
+
+const creditBookingNoShow = async (booking, session = null) => {
+  const creditAmount = getCancelCreditAmount(booking, {
+    ignoreLateWindow: true,
+  });
+  return claimAndCreditBookingWallet(booking, {
+    session,
+    creditAmount,
+    note: `No-show credit for booking on ${booking.date} ${booking.startTime}`,
+  });
 };
 
 const REASON_LABELS = {
@@ -253,6 +338,9 @@ module.exports = {
   resolveWalletCredit,
   getCancelCreditAmount,
   creditBookingCancellation,
+  creditBookingNoShow,
+  isLateCancelWindow,
+  LATE_CANCEL_HOURS,
   getWalletHistory,
   REASON_LABELS,
 };

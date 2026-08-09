@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator , Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
@@ -49,6 +49,8 @@ export default function ShopDetailsScreen() {
   // If we have partial data (name), don't show full page loading spinner
   const [loading, setLoading] = useState(!name);
   const [detailsLoading, setDetailsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [config, setConfig] = useState({ userDiscountRate: 0, onlinePaymentsEnabled: false, razorpayKeyId: null as string | null });
 
   // --- WIZARD STATE ---
@@ -271,7 +273,7 @@ export default function ShopDetailsScreen() {
     }
     if (!selectedTime) return showToast("Please select a time slot", "error");
     if (selectedServices.length === 0) return showToast("Please select at least one service", "error");
-    if (loading) return;
+    if (submitLockRef.current || isSubmitting) return;
 
     const dateStr = formatLocalDate(selectedDate);
     const serviceNames = selectedServices.map(s => {
@@ -294,8 +296,9 @@ export default function ShopDetailsScreen() {
         applyWalletCredit: useWalletCredit && walletBalance > 0,
     };
 
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     try {
-        setLoading(true);
         let confirmedBookingId: string | null = null;
 
         if (!requiresPayment) {
@@ -328,10 +331,12 @@ export default function ShopDetailsScreen() {
             }
         } else if (paymentMethod === 'online') {
             if (!config.onlinePaymentsEnabled || !config.razorpayKeyId) {
-                return showToast("Online payments are not available right now", "error");
+                showToast("Online payments are not available right now", "error");
+                return;
             }
             if (amountDuePreview > 0 && amountDuePreview < 1) {
-                return showToast("Remaining amount is below ₹1. Use more account credit or pay fully online.", "error");
+                showToast("Remaining amount is below ₹1. Use more account credit or pay fully online.", "error");
+                return;
             }
 
             const orderResponse = await createBookingPaymentOrder(bookingPayload);
@@ -435,7 +440,8 @@ export default function ShopDetailsScreen() {
             : serverMsg;
         showToast(msg, "error");
     } finally {
-        setLoading(false);
+        submitLockRef.current = false;
+        setIsSubmitting(false);
     }
   };
 
@@ -1161,11 +1167,11 @@ export default function ShopDetailsScreen() {
                     </TouchableOpacity>
                 ) : (
                     <TouchableOpacity
-                      style={[styles.nextBtn, {backgroundColor: '#f59e0b', opacity: loading ? 0.7 : 1}]}
+                      style={[styles.nextBtn, {backgroundColor: colors.buttonBackground, opacity: isSubmitting ? 0.7 : 1}]}
                       onPress={handleBook}
-                      disabled={loading}
+                      disabled={isSubmitting}
                     >
-                        {loading ? <ActivityIndicator color="white"/> : <Text style={styles.nextBtnText}>Confirm Booking</Text>}
+                        {isSubmitting ? <ActivityIndicator color={colors.buttonText}/> : <Text style={[styles.nextBtnText, { color: colors.buttonText }]}>Confirm Booking</Text>}
                     </TouchableOpacity>
                 )}
              </View>

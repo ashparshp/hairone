@@ -9,7 +9,11 @@ const {
   PAYMENT_PROCESSING_STALE_MS,
   MIN_AMOUNT_PAISE,
 } = require("../constants/paymentStatus");
-const { warn: logWarn, info: logInfo } = require("../utils/logger");
+const {
+  warn: logWarn,
+  info: logInfo,
+  error: logError,
+} = require("../utils/logger");
 const {
   BookingServiceError,
   prepareBooking,
@@ -63,7 +67,6 @@ const creditCapturedPaymentToWallet = async (paymentOrder, note) => {
   const creditAmount = paymentOrder.amountPaise / 100;
   if (creditAmount <= 0) return 0;
 
-  const PaymentOrder = require("../models/PaymentOrder");
   const claimed = await PaymentOrder.findOneAndUpdate(
     {
       _id: paymentOrder._id,
@@ -75,19 +78,40 @@ const creditCapturedPaymentToWallet = async (paymentOrder, note) => {
         walletCreditedAmount: creditAmount,
       },
     },
-    { returnDocument: 'after' },
+    { returnDocument: "after" },
   );
 
   if (!claimed) {
     return paymentOrder.walletCreditedAmount || 0;
   }
 
-  await creditWallet(paymentOrder.userId, creditAmount, {
-    reason: "unfulfilled_payment",
-    referenceType: "payment_order",
-    referenceId: paymentOrder._id,
-    note,
-  });
+  try {
+    await creditWallet(paymentOrder.userId, creditAmount, {
+      reason: "unfulfilled_payment",
+      referenceType: "payment_order",
+      referenceId: paymentOrder._id,
+      note,
+    });
+  } catch (err) {
+    await PaymentOrder.updateOne(
+      {
+        _id: paymentOrder._id,
+        walletCreditedAt: claimed.walletCreditedAt,
+      },
+      {
+        $unset: {
+          walletCreditedAt: 1,
+          walletCreditedAmount: 1,
+        },
+      },
+    );
+    logError("creditCapturedPaymentToWallet failed after claim", {
+      paymentOrderId: paymentOrder._id,
+      creditAmount,
+      err,
+    });
+    throw err;
+  }
 
   paymentOrder.walletCreditedAt = claimed.walletCreditedAt;
   paymentOrder.walletCreditedAmount = creditAmount;
@@ -868,8 +892,8 @@ const processWebhookEvent = async (event) => {
 };
 
 /**
- * Bulk-expire abandoned checkout orders so fingerprint unique index slots free up.
- * Safe to run often: only touches CREATED (and stuck PROCESSING past TTL) without bookingId.
+ * Expire abandoned CREATED checkouts. Stuck PROCESSING with a captured
+ * Razorpay payment is credited to wallet instead of silently expiring.
  */
 const expireStalePaymentOrders = async () => {
   const now = new Date();
@@ -877,11 +901,14 @@ const expireStalePaymentOrders = async () => {
     now.getTime() - PAYMENT_PROCESSING_STALE_MS,
   );
 
+  // Never expire rows that already have a gateway payment id — those need
+  // fulfillment or wallet credit, not a TTL wipe.
   const createdResult = await PaymentOrder.updateMany(
     {
       status: PAYMENT_ORDER_STATUS.CREATED,
       expiresAt: { $lte: now },
       bookingId: { $exists: false },
+      razorpayPaymentId: { $exists: false },
     },
     {
       $set: {
@@ -892,30 +919,68 @@ const expireStalePaymentOrders = async () => {
     },
   );
 
-  // Stuck fulfillment locks past order TTL — do not expire if a booking already exists
-  const processingResult = await PaymentOrder.updateMany(
-    {
-      status: PAYMENT_ORDER_STATUS.PROCESSING,
-      expiresAt: { $lte: now },
-      bookingId: { $exists: false },
-      $or: [
-        { processingAt: { $lte: staleProcessingBefore } },
-        { processingAt: { $exists: false } },
-      ],
-    },
-    {
-      $set: {
-        status: PAYMENT_ORDER_STATUS.EXPIRED,
-        failureReason: "expired_stale_processing",
-      },
-      $unset: { processingAt: 1 },
-    },
-  );
+  const staleProcessing = await PaymentOrder.find({
+    status: PAYMENT_ORDER_STATUS.PROCESSING,
+    expiresAt: { $lte: now },
+    bookingId: { $exists: false },
+    $or: [
+      { processingAt: { $lte: staleProcessingBefore } },
+      { processingAt: { $exists: false } },
+    ],
+  }).limit(100);
+
+  let processingCredited = 0;
+  let processingExpired = 0;
+
+  for (const order of staleProcessing) {
+    try {
+      if (order.razorpayPaymentId) {
+        const credited = await creditCapturedPaymentToWallet(
+          order,
+          "Checkout expired after payment — credited to your account",
+        );
+        order.status = PAYMENT_ORDER_STATUS.FAILED;
+        order.failedAt = new Date();
+        order.failureReason =
+          credited > 0
+            ? `expired_stale_processing: ₹${credited} credited to your account`
+            : "expired_stale_processing";
+        order.processingAt = undefined;
+        await order.save();
+        processingCredited += 1;
+      } else {
+        order.status = PAYMENT_ORDER_STATUS.EXPIRED;
+        order.failureReason = "expired_stale_processing";
+        order.processingAt = undefined;
+        await order.save();
+        processingExpired += 1;
+      }
+    } catch (err) {
+      logError("expireStalePaymentOrders item failed", {
+        paymentOrderId: order._id,
+        err,
+      });
+    }
+  }
 
   const created = createdResult.modifiedCount || 0;
-  const processing = processingResult.modifiedCount || 0;
+  const processing = processingCredited + processingExpired;
 
-  return { created, processing, total: created + processing };
+  if (created + processing > 0) {
+    logInfo("payment TTL sweeper", {
+      created,
+      processingCredited,
+      processingExpired,
+    });
+  }
+
+  return {
+    created,
+    processing,
+    processingCredited,
+    processingExpired,
+    total: created + processing,
+  };
 };
 
 module.exports = {
