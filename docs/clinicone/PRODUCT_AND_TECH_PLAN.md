@@ -2,7 +2,7 @@
 
 **Working name:** ClinicOne  
 **Package id:** `com.clinicone.app`  
-**Status:** v1 complete after audit hardening (auth ownership, managers, schedule breaks, suspend, jobs, client parity fixes)
+**Status:** Wave backlog implemented (minus real SMS OTP / Razorpay — still mock); CI + staging compose + launch pack shipped
 **Based on:** HairOne (Expo + Express + MongoDB salon marketplace)  
 **Goal:** Rebuild the same marketplace concept for medical clinics, ~99% similar product shape, with native mobile + Rust backend + portable PostgreSQL.
 
@@ -798,6 +798,10 @@ Use an **outbox table** in Postgres; worker sends — keeps Rust API request pat
 
 - SwiftUI client against same API
 - Feature parity
+
+### Wave backlog (post–Phase 6 hardening)
+
+Implemented except real OTP provider and Razorpay (mocks remain): refresh-token rotation, rate limits, CORS allowlist, admin BFF + ops console, discovery polish, force-update floors, analytics/push scaffolds, CI (`cargo test` + admin `pnpm build` + Android assemble), staging Postgres compose, and `docs/launch/` store pack.
 
 ---
 
