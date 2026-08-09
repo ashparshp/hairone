@@ -2,6 +2,7 @@ import api from "./api";
 import {
   BookingPaymentOrderResponse,
   GetPaymentOrderResponse,
+  PaymentOrderDto,
   RazorpayCheckoutResult,
   VerifyBookingPaymentResponse,
 } from "../types/payment";
@@ -104,6 +105,35 @@ export const verifyBookingPaymentWithRecovery = async (
   }
 
   throw lastError;
+};
+
+/** Poll payment order status a few times (e.g. resume after app restart). */
+export const resumePendingPayment = async (
+  paymentOrderId: string,
+  { maxAttempts = 5 } = {},
+): Promise<PaymentOrderDto | null> => {
+  let last: PaymentOrderDto | null = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const { paymentOrder } = await getPaymentOrder(paymentOrderId);
+      last = paymentOrder ?? null;
+      if (
+        paymentOrder?.status === "paid" ||
+        paymentOrder?.status === "failed" ||
+        paymentOrder?.status === "expired"
+      ) {
+        return paymentOrder;
+      }
+    } catch {
+      // keep polling
+    }
+    if (attempt < maxAttempts) {
+      await sleep(1500 * attempt);
+    }
+  }
+
+  return last;
 };
 
 export type { RazorpayCheckoutResult };

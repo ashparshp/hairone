@@ -165,10 +165,13 @@ export default function HomeScreen() {
     }
   };
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    refreshLocation(true); // Force refresh location then fetch shops
-    // Note: refreshLocation triggers fetchShops via effect when state updates
+    try {
+      await Promise.all([refreshLocation(true), fetchShops(true)]);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (

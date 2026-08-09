@@ -4,7 +4,10 @@ const Booking = require("../models/Booking");
 const { getISTTime, buildBookingWindowUTC } = require("../utils/dateUtils");
 const { incrementNoShowCount } = require("../utils/incidentUtils");
 const { markBookingNoShow } = require("../services/bookingCancellationService");
+const { acquireJobLock, releaseJobLock } = require("../utils/jobLock");
 const { error: logError, info: logInfo } = require("../utils/logger");
+
+const AUTO_CANCEL_JOB_LOCK_KEY = "auto-cancel-job";
 
 /**
  * Marks overdue upcoming/pending bookings as no-show and credits prepaid
@@ -64,6 +67,12 @@ const processMissedBooking = async (booking, istDate) => {
 
 const runAutoCancelJob = () => {
   cron.schedule("*/30 * * * *", async () => {
+    const lockOwner = await acquireJobLock(AUTO_CANCEL_JOB_LOCK_KEY);
+    if (!lockOwner) {
+      logInfo("Auto-cancel job already running elsewhere. Skipping.");
+      return;
+    }
+
     try {
       const { date: istDate } = getISTTime();
 
@@ -83,6 +92,8 @@ const runAutoCancelJob = () => {
       }
     } catch (error) {
       logError("Error in auto-missed booking job", { err: error });
+    } finally {
+      await releaseJobLock(AUTO_CANCEL_JOB_LOCK_KEY, lockOwner);
     }
   });
 };

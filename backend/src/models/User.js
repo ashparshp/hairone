@@ -50,6 +50,8 @@ const userSchema = new mongoose.Schema({
   /** Rupee balance from failed bookings / credits — applied at checkout. */
   walletBalance: { type: Number, default: 0, min: 0 },
 
+  deletedAt: { type: Date },
+
   createdAt: { type: Date, default: Date.now },
 });
 

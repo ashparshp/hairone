@@ -53,6 +53,12 @@ const parseObjectUrl = (url) => {
   }
 };
 
+/** Stable object key for matching signed vs stored gallery URLs. */
+const canonicalImageKey = (url) => {
+  const location = parseObjectUrl(url);
+  return location?.key || null;
+};
+
 const signImageUrl = async (url) => {
   if (!url || isPlaceholderUrl(url)) return null;
   if (!isStorageConfigured()) return url;
@@ -106,6 +112,7 @@ const withSignedUserAvatar = async (user) => {
 module.exports = {
   signImageUrl,
   parseObjectUrl,
+  canonicalImageKey,
   withSignedShopImages,
   withSignedUserAvatar,
 };

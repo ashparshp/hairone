@@ -48,12 +48,8 @@ exports.protect = async (req, res, next) => {
         return res.status(401).json({ message: 'Not authorized, token expired or invalid' });
       }
 
-      if (req.user.applicationStatus === 'suspended') {
-        return res.status(403).json({
-          message: "You are suspended can't login contact support@hairone.in",
-        });
-      }
-
+      // Suspended owners may still hit logout / support / reapply.
+      // Use blockSuspendedOwner on routes that must stay locked.
       next();
     } catch (error) {
       console.error(error);

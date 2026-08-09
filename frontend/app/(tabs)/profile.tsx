@@ -62,7 +62,10 @@ export default function ProfileScreen() {
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const logoutResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const deleteResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setOwnerName(user?.name || "");
@@ -147,10 +150,12 @@ export default function ProfileScreen() {
   useEffect(() => {
     return () => {
       if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
+      if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
     };
   }, []);
 
   const askLogout = () => {
+    setConfirmDelete(false);
     setConfirmLogout(true);
     if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
     logoutResetTimer.current = setTimeout(() => setConfirmLogout(false), 4000);
@@ -164,6 +169,35 @@ export default function ProfileScreen() {
   const handleLogout = () => {
     setConfirmLogout(false);
     logout();
+  };
+
+  const askDeleteAccount = () => {
+    setConfirmLogout(false);
+    setConfirmDelete(true);
+    if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
+    deleteResetTimer.current = setTimeout(() => setConfirmDelete(false), 4000);
+  };
+
+  const cancelDeleteAccount = () => {
+    setConfirmDelete(false);
+    if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      await api.delete("/auth/account");
+      setConfirmDelete(false);
+      logout();
+    } catch (e: any) {
+      showToast(
+        e?.response?.data?.message || "Could not delete account",
+        "error",
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
   };
 
   const handleApply = async () => {
@@ -655,6 +689,56 @@ export default function ProfileScreen() {
           label="Help & Support"
           onPress={() => router.push("/support")}
         />
+        {confirmDelete ? (
+          <View style={styles.logoutConfirmRow}>
+            <TouchableOpacity
+              style={[
+                styles.logoutConfirmBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  borderWidth: 1,
+                },
+              ]}
+              onPress={cancelDeleteAccount}
+              activeOpacity={0.85}
+              disabled={deletingAccount}
+            >
+              <Text style={{ color: colors.text, fontWeight: "700" }}>
+                Cancel
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.logoutConfirmBtn,
+                { backgroundColor: colors.statusDanger },
+              ]}
+              onPress={handleDeleteAccount}
+              activeOpacity={0.85}
+              disabled={deletingAccount}
+            >
+              {deletingAccount ? (
+                <ActivityIndicator color={colors.actionOnDanger} />
+              ) : (
+                <>
+                  <Trash2 size={18} color={colors.actionOnDanger} />
+                  <Text
+                    style={{ color: colors.actionOnDanger, fontWeight: "700" }}
+                  >
+                    Confirm
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <MenuItem
+            icon={Trash2}
+            label="Delete account"
+            destructive
+            onPress={askDeleteAccount}
+          />
+        )}
         {confirmLogout ? (
           <View style={styles.logoutConfirmRow}>
             <TouchableOpacity

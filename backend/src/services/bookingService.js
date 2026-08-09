@@ -94,7 +94,7 @@ const isOwnerOfShop = (user, shopId) => userOwnsShop(user, shopId);
 
 const generateUniqueBookingKey = async (session) => {
   for (let attempt = 0; attempt < 20; attempt++) {
-    const key = crypto.randomInt(1000, 10000).toString();
+    const key = crypto.randomInt(100000, 1000000).toString();
     const exists = await Booking.exists({ bookingKey: key }).session(session);
     if (!exists) return key;
   }
@@ -157,43 +157,27 @@ const checkAvailability = async (
 
   if (!fitsToday && !fitsYesterday) return false;
 
-  const conflictQuery = (filter) => {
-    let q = Booking.find(filter);
-    if (session) q = q.session(session);
-    return q;
-  };
-
-  const conflictsToday = await conflictQuery({
-    barberId: barber._id,
+  // Same overnight semantics as create — discrete keys, not minute-of-day ranges.
+  const endTime = format(
+    addMinutes(parse(startStr, "HH:mm", new Date()), duration),
+    "HH:mm",
+  );
+  const proposedKeys = buildOccupiedSlotKeys(
     date,
-    activeBooking: true,
-  });
+    startStr,
+    endTime,
+    bufferTime,
+  );
+  if (proposedKeys.length === 0) return false;
 
-  for (const b of conflictsToday) {
-    const bStart = timeToMinutes(b.startTime);
-    const bEnd = timeToMinutes(b.endTime) + bufferTime;
-    if (start < bEnd && end > bStart) return false;
-  }
-
-  const prevDateObj = subDays(new Date(date), 1);
-  const prevDate = format(prevDateObj, "yyyy-MM-dd");
-
-  const conflictsYesterday = await conflictQuery({
+  let conflictQ = Booking.find({
     barberId: barber._id,
-    date: prevDate,
     activeBooking: true,
-  });
-
-  for (const b of conflictsYesterday) {
-    const bStart = timeToMinutes(b.startTime);
-    const bEnd = timeToMinutes(b.endTime) + bufferTime;
-    const bStartToday = bStart - 1440;
-    const bEndToday = bEnd - 1440;
-
-    if (start < bEndToday && end > bStartToday) return false;
-  }
-
-  return true;
+    occupiedSlotKeys: { $in: proposedKeys },
+  }).limit(1);
+  if (session) conflictQ = conflictQ.session(session);
+  const conflict = await conflictQ;
+  return conflict.length === 0;
 };
 
 class BookingServiceError extends Error {
@@ -367,6 +351,10 @@ const prepareBooking = async (user, body) => {
     normalizedPayment === "CASH" || normalizedPayment === "PAY_AT_VENUE";
   const isOnline =
     normalizedPayment === "ONLINE" || normalizedPayment === "UPI";
+
+  if (!isCash && !isOnline) {
+    throw new BookingServiceError(400, "Invalid payment method.");
+  }
 
   if (resolvedUserId && isCash) {
     const maxCash =
@@ -577,6 +565,31 @@ const createBookingFromPrepared = async (prepared, paymentMeta = {}) => {
 
     const [booking] = await Booking.create([bookingData], { session });
 
+    // Re-check cash monthly cap inside the txn (TOCTOU vs prepareBooking).
+    if (prepared.paymentMethod === "CASH" && prepared.resolvedUserId) {
+      const config = await SystemConfig.findOne({ key: "global" }).session(
+        session,
+      );
+      const maxCash =
+        config && config.maxCashBookingsPerMonth
+          ? config.maxCashBookingsPerMonth
+          : 5;
+      const { monthStart, monthEnd } = getMonthBoundsFromDateStr(prepared.date);
+      const cashCount = await Booking.countDocuments(
+        buildCashBookingCountQuery(
+          prepared.resolvedUserId,
+          monthStart,
+          monthEnd,
+        ),
+      ).session(session);
+      if (cashCount > maxCash) {
+        throw new BookingServiceError(
+          400,
+          `You have reached the limit of ${maxCash} cash bookings per month. Please pay online.`,
+        );
+      }
+    }
+
     if (prepared.pricing.walletCreditApplied > 0) {
       await debitWallet(
         prepared.resolvedUserId,
@@ -609,9 +622,223 @@ const createBookingForUser = async (user, body, paymentMeta = {}) => {
   return createBookingFromPrepared(prepared, paymentMeta);
 };
 
+const pickBarberForPrepared = async (prepared, session) => {
+  let assignedBarberId = prepared.barberId;
+
+  if (!prepared.barberId || prepared.barberId === "any") {
+    const allBarbers = await Barber.find({
+      shopId: prepared.shopId,
+      isAvailable: true,
+    }).session(session);
+    const availableBarbers = [];
+    for (const barber of allBarbers) {
+      if (
+        await checkAvailability(
+          barber,
+          prepared.date,
+          prepared.startTime,
+          prepared.durationInt,
+          prepared.bufferTime,
+          session,
+        )
+      ) {
+        availableBarbers.push(barber);
+      }
+    }
+    if (availableBarbers.length === 0) {
+      throw new BookingServiceError(409, "Slot no longer available.");
+    }
+    assignedBarberId =
+      availableBarbers[Math.floor(Math.random() * availableBarbers.length)]._id;
+  } else {
+    const barber = await Barber.findById(prepared.barberId).session(session);
+    if (!barber) throw new BookingServiceError(404, "Barber not found");
+    if (barber.shopId.toString() !== prepared.shop._id.toString()) {
+      throw new BookingServiceError(
+        400,
+        "Selected barber does not belong to this shop.",
+      );
+    }
+    if (
+      !(await checkAvailability(
+        barber,
+        prepared.date,
+        prepared.startTime,
+        prepared.durationInt,
+        prepared.bufferTime,
+        session,
+      ))
+    ) {
+      throw new BookingServiceError(409, "Barber unavailable.");
+    }
+    assignedBarberId = barber._id;
+  }
+
+  return assignedBarberId;
+};
+
+/** Soft-lock the slot for the duration of Razorpay checkout. */
+const createCheckoutHold = async (prepared, paymentOrderId) => {
+  const existing = await Booking.findOne({
+    paymentOrderId,
+    status: "blocked",
+    type: "blocked",
+    activeBooking: true,
+  });
+  if (existing) return existing;
+
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
+    const assignedBarberId = await pickBarberForPrepared(prepared, session);
+    const occupiedSlotKeys = buildOccupiedSlotKeys(
+      prepared.date,
+      prepared.startTime,
+      prepared.endTime,
+      prepared.bufferTime,
+    );
+    if (occupiedSlotKeys.length === 0) {
+      throw new BookingServiceError(400, "Invalid slot window.");
+    }
+
+    const [hold] = await Booking.create(
+      [
+        {
+          userId: prepared.resolvedUserId,
+          shopId: prepared.shopId,
+          barberId: assignedBarberId,
+          serviceNames: prepared.resolvedServiceNames,
+          totalPrice: prepared.pricing.finalPrice,
+          originalPrice: prepared.pricing.originalPrice,
+          discountAmount: prepared.pricing.discountAmount,
+          finalPrice: prepared.pricing.finalPrice,
+          walletCreditApplied: prepared.pricing.walletCreditApplied || 0,
+          amountDue: prepared.pricing.amountDue ?? prepared.pricing.finalPrice,
+          adminCommission: prepared.pricing.adminCommission,
+          adminNetRevenue: prepared.pricing.adminNetRevenue,
+          barberNetRevenue: prepared.pricing.barberNetRevenue,
+          amountCollectedBy: prepared.pricing.collectedBy,
+          settlementStatus: "PENDING",
+          activeBooking: true,
+          startAt: prepared.startAt,
+          endAt: prepared.endAt,
+          totalDuration: prepared.durationInt,
+          date: prepared.date,
+          startTime: prepared.startTime,
+          endTime: prepared.endTime,
+          paymentMethod: "ONLINE",
+          status: "blocked",
+          type: "blocked",
+          notes: `checkout-hold:${paymentOrderId}`,
+          occupiedSlotKeys,
+          paymentOrderId,
+        },
+      ],
+      { session },
+    );
+
+    await session.commitTransaction();
+    return hold;
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    if (error?.code === 11000) {
+      const raced = await Booking.findOne({
+        paymentOrderId,
+        status: "blocked",
+        type: "blocked",
+      });
+      if (raced) return raced;
+      throw new BookingServiceError(409, "Slot no longer available.");
+    }
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/** Turn a checkout hold into a real booking after payment capture. */
+const confirmCheckoutHold = async (paymentOrderId, prepared, paymentMeta = {}) => {
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
+
+    const hold = await Booking.findOne({
+      paymentOrderId,
+      status: "blocked",
+      type: "blocked",
+      activeBooking: true,
+    }).session(session);
+
+    if (!hold) {
+      await session.abortTransaction();
+      return null;
+    }
+
+    hold.status = prepared.status || "upcoming";
+    hold.type = "online";
+    hold.notes = prepared.notes || undefined;
+    hold.bookingKey = await generateUniqueBookingKey(session);
+    hold.razorpayOrderId = paymentMeta.razorpayOrderId;
+    hold.razorpayPaymentId = paymentMeta.razorpayPaymentId;
+    hold.walletCreditApplied = prepared.pricing.walletCreditApplied || 0;
+    hold.amountDue = prepared.pricing.amountDue ?? prepared.pricing.finalPrice;
+    hold.finalPrice = prepared.pricing.finalPrice;
+    hold.originalPrice = prepared.pricing.originalPrice;
+    hold.discountAmount = prepared.pricing.discountAmount;
+    hold.adminCommission = prepared.pricing.adminCommission;
+    hold.adminNetRevenue = prepared.pricing.adminNetRevenue;
+    hold.barberNetRevenue = prepared.pricing.barberNetRevenue;
+    hold.amountCollectedBy = prepared.pricing.collectedBy;
+    await hold.save({ session });
+
+    if ((prepared.pricing.walletCreditApplied || 0) > 0) {
+      await debitWallet(
+        prepared.resolvedUserId,
+        prepared.pricing.walletCreditApplied,
+        {
+          reason: "booking_payment",
+          referenceType: "booking",
+          referenceId: hold._id,
+          note: "Applied at booking confirmation",
+        },
+        session,
+      );
+    }
+
+    await session.commitTransaction();
+    return hold;
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+const releaseCheckoutHold = async (paymentOrderId) => {
+  if (!paymentOrderId) return;
+  await Booking.updateOne(
+    {
+      paymentOrderId,
+      status: "blocked",
+      type: "blocked",
+    },
+    {
+      $set: {
+        activeBooking: false,
+        status: "cancelled",
+        occupiedSlotKeys: [],
+      },
+    },
+  );
+};
+
 module.exports = {
   BookingServiceError,
   prepareBooking,
   createBookingForUser,
   createBookingFromPrepared,
+  createCheckoutHold,
+  confirmCheckoutHold,
+  releaseCheckoutHold,
 };

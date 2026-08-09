@@ -9,6 +9,7 @@ import {
   Modal,
   ScrollView,
   Alert,
+  TextInput,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
@@ -359,10 +360,12 @@ function SettlementDetailModal({
   const [processing, setProcessing] = useState(false);
   const [details, setDetails] = useState<any>(null);
   const [loadingDetails, setLoadingDetails] = useState(true);
+  const [transactionId, setTransactionId] = useState("");
 
   useEffect(() => {
     if (!visible) return;
     setLoadingDetails(true);
+    setTransactionId("");
     api
       .get(`/finance/settlements/${settlement._id}`)
       .then((res) => setDetails(res.data))
@@ -371,20 +374,28 @@ function SettlementDetailModal({
   }, [visible, settlement._id]);
 
   const handleMarkComplete = async () => {
+    const txn = transactionId.trim();
+    if (txn.length < 4) {
+      Alert.alert("Reference required", "Enter the bank/UPI transaction id before completing.");
+      return;
+    }
     setProcessing(true);
     try {
-      await api.post(`/finance/settlements/${settlement._id}/complete`);
-      Alert.alert("Success", "Settlement marked as completed.");
+      await api.post(`/finance/settlements/${settlement._id}/complete`, {
+        transactionId: txn,
+      });
+      Alert.alert("Done", "Settlement marked as completed.");
       onClose();
-    } catch (e) {
-      Alert.alert("Error", "Failed to update status.");
+    } catch (e: any) {
+      Alert.alert("Error", e.response?.data?.message || "Failed to update status.");
     } finally {
       setProcessing(false);
     }
   };
 
   const isPayout = settlement.type === "PAYOUT";
-  const isPending = String(settlement.status).includes("PENDING");
+  const canComplete =
+    settlement.status !== "COMPLETED" && settlement.status !== "FAILED";
 
   let totalOnlineRevenue = 0;
   let totalCashCommission = 0;
@@ -564,7 +575,7 @@ function SettlementDetailModal({
           )}
         </ScrollView>
 
-        {isPending && isPayout ? (
+        {canComplete ? (
           <View
             style={[
               styles.footer,
@@ -574,6 +585,28 @@ function SettlementDetailModal({
               },
             ]}
           >
+            <TextInput
+              value={transactionId}
+              onChangeText={setTransactionId}
+              placeholder="Transaction / UPI reference"
+              placeholderTextColor={colors.textMuted}
+              style={{
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.card,
+                color: colors.text,
+                borderRadius: 10,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                marginBottom: 10,
+              }}
+              autoCapitalize="characters"
+            />
+            {details?.paymentReference ? (
+              <Text style={{ color: colors.textMuted, marginBottom: 8, fontSize: 12 }}>
+                Shop submitted: {details.paymentReference}
+              </Text>
+            ) : null}
             <TouchableOpacity
               style={[styles.fullBtn, { backgroundColor: colors.tint }]}
               onPress={handleMarkComplete}
@@ -588,7 +621,7 @@ function SettlementDetailModal({
                     { color: colors.actionPrimaryText },
                   ]}
                 >
-                  Mark payout sent
+                  {isPayout ? "Mark payout sent" : "Confirm collection received"}
                 </Text>
               )}
             </TouchableOpacity>

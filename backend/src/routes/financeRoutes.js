@@ -98,8 +98,7 @@ router.get('/settlements/:id', protect, blockSuspendedOwner, async (req, res) =>
     }
 });
 
-// --- 3. Pay Settlement (Shop -> Admin) ---
-// Generates a mock payment link
+// --- 3. Shop marks collection payment submitted (manual bank transfer) ---
 router.post('/settlements/:id/pay', protect, blockSuspendedOwner, async (req, res) => {
     try {
         const settlement = await Settlement.findById(req.params.id);
@@ -112,34 +111,69 @@ router.post('/settlements/:id/pay', protect, blockSuspendedOwner, async (req, re
         }
 
         if (settlement.type !== 'COLLECTION') {
-            return res.status(400).json({ message: "This settlement is a Payout, not a Collection." });
+            return res.status(400).json({ message: "This settlement is a payout, not a collection." });
         }
 
-        // Mock Payment Link Generation
-        const mockLink = `https://payments.example.com/pay/${settlement._id}?amt=${settlement.amount}`;
+        if (settlement.status === 'COMPLETED') {
+            return res.status(400).json({ message: "Settlement already completed." });
+        }
 
-        settlement.paymentLink = mockLink;
+        const reference = String(req.body?.reference || req.body?.transactionId || "").trim();
+        if (reference.length < 4) {
+            return res.status(400).json({
+                message: "Provide your bank/UPI transfer reference (at least 4 characters).",
+            });
+        }
+
+        settlement.paymentReference = reference.slice(0, 120);
+        settlement.paymentSubmittedAt = new Date();
+        settlement.paymentSubmittedBy = req.user._id;
+        settlement.status = 'PAYMENT_SUBMITTED';
         await settlement.save();
 
-        res.json({ message: "Payment link generated", link: mockLink });
+        res.json({
+            message: "Payment marked as submitted. Admin will confirm after verification.",
+            settlement,
+        });
     } catch (e) {
-        res.status(500).json({ message: "Failed to generate payment link" });
+        console.error(e);
+        res.status(500).json({ message: "Failed to record settlement payment" });
     }
 });
 
-// --- 4. Mark Complete (Admin Only) ---
-// Confirms that money has moved (Payout sent OR Collection received)
+// --- 4. Mark Complete (Admin Only) — requires transfer proof ---
 router.post('/settlements/:id/complete', protect, verifyAdmin, async (req, res) => {
     try {
         const settlement = await Settlement.findById(req.params.id);
         if (!settlement) return res.status(404).json({ message: "Settlement not found" });
 
+        if (settlement.status === 'COMPLETED') {
+            return res.json(settlement);
+        }
+
+        const transactionId = String(req.body?.transactionId || "").trim();
+        if (transactionId.length < 4) {
+            return res.status(400).json({
+                message: "transactionId is required to complete a settlement.",
+            });
+        }
+
         settlement.status = 'COMPLETED';
-        settlement.notes = (settlement.notes || '') + `\nCompleted manually by Admin ${req.user.name} on ${new Date().toISOString()}`;
+        settlement.transactionId = transactionId.slice(0, 120);
+        if (req.body?.paymentProof) {
+            settlement.paymentProof = String(req.body.paymentProof).slice(0, 500);
+        }
+        settlement.completedAt = new Date();
+        settlement.completedBy = req.user._id;
+        const noteLine = `Completed by ${req.user.name || 'admin'} on ${new Date().toISOString()} (txn ${transactionId})`;
+        settlement.notes = settlement.notes
+            ? `${settlement.notes}\n${noteLine}`
+            : noteLine;
 
         await settlement.save();
         res.json(settlement);
     } catch (e) {
+        console.error(e);
         res.status(500).json({ message: "Failed to complete settlement" });
     }
 });

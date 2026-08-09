@@ -129,14 +129,7 @@ exports.getMyBookings = async (req, res) => {
 
     const bookings = await Booking.find({ userId })
       .populate("barberId", "name")
-      .populate({
-        path: "shopId",
-        select: "name address image coordinates ownerId",
-        populate: {
-          path: "ownerId",
-          select: "phone",
-        },
-      })
+      .populate("shopId", "name address image coordinates")
       .sort({ createdAt: -1 });
     res.json(bookings);
   } catch (error) {
@@ -327,19 +320,20 @@ exports.updateBookingStatus = async (req, res) => {
     }
 
     if (status === "checked-in") {
-      if (await isCheckInRateLimited(booking._id)) {
-        await session.abortTransaction();
-        return res.status(429).json({
-          message: "Too many check-in attempts. Please try again later.",
-        });
-      }
       if (!bookingKey) {
         await session.abortTransaction();
         return res
           .status(400)
           .json({ message: "Customer PIN required for check-in." });
       }
+      // Rate-limit only failed PIN attempts — success must not burn the budget.
       if (bookingKey !== booking.bookingKey) {
+        if (await isCheckInRateLimited(booking._id)) {
+          await session.abortTransaction();
+          return res.status(429).json({
+            message: "Too many check-in attempts. Please try again later.",
+          });
+        }
         await session.abortTransaction();
         return res.status(403).json({ message: "Invalid PIN." });
       }

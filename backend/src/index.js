@@ -105,6 +105,9 @@ if (process.env.NODE_ENV === "production") {
 
 app.use(requestLoggingMiddleware);
 
+// Security headers on every response (including webhooks)
+app.use(helmet());
+
 // Webhook must use raw body for signature verification
 const { handleWebhook } = require("./controllers/paymentController");
 app.post(
@@ -114,9 +117,6 @@ app.post(
 );
 
 app.use(express.json());
-
-// Security Middleware
-app.use(helmet()); // Set security headers
 
 // Custom MongoDB Sanitization Middleware
 const sanitizeMongo = (req, res, next) => {

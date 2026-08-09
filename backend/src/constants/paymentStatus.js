@@ -34,7 +34,7 @@ const PAYMENT_DISPUTE_STATUS = Object.freeze({
 const PAYMENT_ORDER_TTL_MINUTES = 15;
 
 /** Re-claim a stuck processing lock after this duration. */
-const PAYMENT_PROCESSING_STALE_MS = 3 * 60 * 1000;
+const PAYMENT_PROCESSING_STALE_MS = 10 * 60 * 1000;
 
 /** Minimum charge in paise (₹1). */
 const MIN_AMOUNT_PAISE = 100;

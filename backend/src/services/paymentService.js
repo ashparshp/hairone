@@ -18,6 +18,9 @@ const {
   BookingServiceError,
   prepareBooking,
   createBookingFromPrepared,
+  createCheckoutHold,
+  confirmCheckoutHold,
+  releaseCheckoutHold,
 } = require("./bookingService");
 const {
   RazorpayServiceError,
@@ -200,7 +203,14 @@ const createBookingPaymentOrder = async (user, body) => {
     if (getAmountDuePaise(prepared.pricing) !== existing.amountPaise) {
       existing.status = PAYMENT_ORDER_STATUS.EXPIRED;
       await existing.save();
+      await releaseCheckoutHold(existing._id);
     } else {
+      try {
+        await createCheckoutHold(prepared, existing._id);
+      } catch (holdErr) {
+        if (holdErr instanceof BookingServiceError) throw holdErr;
+        throw holdErr;
+      }
       return {
         paymentOrder: existing,
         prepared,
@@ -247,6 +257,15 @@ const createBookingPaymentOrder = async (user, body) => {
         pricing: prepared.pricing,
         expiresAt,
       });
+
+      try {
+        await createCheckoutHold(prepared, paymentOrder._id);
+      } catch (holdErr) {
+        paymentOrder.status = PAYMENT_ORDER_STATUS.EXPIRED;
+        paymentOrder.failureReason = "slot_hold_failed";
+        await paymentOrder.save();
+        throw holdErr;
+      }
 
       return { paymentOrder, prepared, reused: false, walletOnly: false };
     } catch (createError) {
@@ -316,22 +335,21 @@ const tryClaimPaymentOrderForFulfillment = async (paymentOrder) => {
     }
   }
 
-  if (
-    paymentOrder.status !== PAYMENT_ORDER_STATUS.CREATED &&
-    paymentOrder.status !== PAYMENT_ORDER_STATUS.PROCESSING
-  ) {
+  // FAILED is recoverable when Razorpay later reports a capture (racey webhooks).
+  const claimableStatuses = [
+    PAYMENT_ORDER_STATUS.CREATED,
+    PAYMENT_ORDER_STATUS.PROCESSING,
+    PAYMENT_ORDER_STATUS.FAILED,
+  ];
+
+  if (!claimableStatuses.includes(paymentOrder.status)) {
     throw new PaymentServiceError(400, "Payment order is no longer valid.");
   }
 
   const claimed = await PaymentOrder.findOneAndUpdate(
     {
       _id: paymentOrder._id,
-      status: {
-        $in: [
-          PAYMENT_ORDER_STATUS.CREATED,
-          PAYMENT_ORDER_STATUS.PROCESSING,
-        ],
-      },
+      status: { $in: claimableStatuses },
       bookingId: { $exists: false },
     },
     {
@@ -339,8 +357,9 @@ const tryClaimPaymentOrderForFulfillment = async (paymentOrder) => {
         status: PAYMENT_ORDER_STATUS.PROCESSING,
         processingAt: new Date(),
       },
+      $unset: { failedAt: 1, failureReason: 1 },
     },
-    { returnDocument: 'after' },
+    { returnDocument: "after" },
   );
 
   if (!claimed) {
@@ -454,19 +473,27 @@ const fulfillPaymentOrder = async (
     }
   }
 
-  const booking = await createBookingFromPrepared(prepared, {
+  const paymentMeta = {
     razorpayOrderId: paymentOrder.razorpayOrderId,
     razorpayPaymentId,
     paymentOrderId: paymentOrder._id,
-  }).catch(async (error) => {
-    if (error?.code === 11000) {
-      const existingBooking = await require("../models/Booking").findOne({
-        paymentOrderId: paymentOrder._id,
-      });
-      if (existingBooking) return existingBooking;
-    }
-    throw error;
-  });
+  };
+
+  let booking = await confirmCheckoutHold(paymentOrder._id, prepared, paymentMeta);
+  if (!booking) {
+    booking = await createBookingFromPrepared(prepared, paymentMeta).catch(
+      async (error) => {
+        if (error?.code === 11000 || error?.status === 409) {
+          const existingBooking = await require("../models/Booking").findOne({
+            paymentOrderId: paymentOrder._id,
+            status: { $nin: ["cancelled", "blocked"] },
+          });
+          if (existingBooking) return existingBooking;
+        }
+        throw error;
+      },
+    );
+  }
 
   paymentOrder.status = PAYMENT_ORDER_STATUS.PAID;
   paymentOrder.razorpayPaymentId = razorpayPaymentId;
@@ -498,6 +525,7 @@ const handleFulfillmentError = async (paymentOrder, error) => {
         ? `booking_failed: ₹${credited} credited to your account`
         : `booking_failed: ${error?.message || "Booking could not be completed."}`;
     paymentOrder.processingAt = undefined;
+    await releaseCheckoutHold(paymentOrder._id);
   } else {
     paymentOrder.status = PAYMENT_ORDER_STATUS.FAILED;
     paymentOrder.failedAt = new Date();
@@ -614,6 +642,25 @@ const handlePaymentFailedWebhook = async (paymentOrder, payment, eventType) => {
     return { handled: true, reason: "already_terminal", status: paymentOrder.status };
   }
 
+  // If gateway entity is already captured/authorized, ignore the failed event.
+  const gatewayStatus = String(payment?.status || "").toLowerCase();
+  if (gatewayStatus === "captured" || gatewayStatus === "authorized") {
+    logWarn(
+      `payment_failed ignored — gateway status=${gatewayStatus} for ${paymentOrder.referenceId}`,
+    );
+    await paymentOrder.save();
+    return { handled: true, reason: "ignored_gateway_success", status: paymentOrder.status };
+  }
+
+  // Don't mark FAILED while fulfillment is actively running.
+  if (
+    paymentOrder.status === PAYMENT_ORDER_STATUS.PROCESSING &&
+    !isProcessingLockStale(paymentOrder)
+  ) {
+    await paymentOrder.save();
+    return { handled: true, reason: "fulfillment_in_progress", status: paymentOrder.status };
+  }
+
   const reason =
     payment?.error_description ||
     payment?.error_reason ||
@@ -624,9 +671,8 @@ const handlePaymentFailedWebhook = async (paymentOrder, payment, eventType) => {
   paymentOrder.failedAt = paymentOrder.failedAt || new Date();
   paymentOrder.failureReason = reason;
   paymentOrder.processingAt = undefined;
-  if (payment?.id && !paymentOrder.razorpayPaymentId) {
-    paymentOrder.razorpayPaymentId = payment.id;
-  }
+  // Do not store a failed payment id as razorpayPaymentId — that blocks TTL
+  // remediation paths that treat payment id as "money captured".
   await paymentOrder.save();
 
   logInfo(`payment_failed webhook → order ${paymentOrder.referenceId}: ${reason}`);
@@ -655,7 +701,17 @@ const handleRefundWebhook = async (paymentOrder, refund, eventType) => {
   const refundId = refund?.id;
   const amountRefunded = Number(refund?.amount) || 0;
   const refundStatus = refund?.status; // created | processed | failed
-  const walletAlreadyCredited = Boolean(paymentOrder.walletCreditedAt);
+
+  let bookingCancelCredited = false;
+  if (paymentOrder.bookingId) {
+    const linkedBooking = await require("../models/Booking")
+      .findById(paymentOrder.bookingId)
+      .select("cancelWalletCreditedAt cancelWalletCreditAmount");
+    bookingCancelCredited = Boolean(linkedBooking?.cancelWalletCreditedAt);
+  }
+
+  const walletAlreadyCredited =
+    Boolean(paymentOrder.walletCreditedAt) || bookingCancelCredited;
 
   if (eventType === "refund.failed") {
     paymentOrder.failureReason = `refund_failed:${refundId || "unknown"}`;
@@ -903,21 +959,33 @@ const expireStalePaymentOrders = async () => {
 
   // Never expire rows that already have a gateway payment id — those need
   // fulfillment or wallet credit, not a TTL wipe.
-  const createdResult = await PaymentOrder.updateMany(
-    {
-      status: PAYMENT_ORDER_STATUS.CREATED,
-      expiresAt: { $lte: now },
-      bookingId: { $exists: false },
-      razorpayPaymentId: { $exists: false },
-    },
-    {
-      $set: {
-        status: PAYMENT_ORDER_STATUS.EXPIRED,
-        failureReason: "expired_by_sweeper",
+  const createdToExpire = await PaymentOrder.find({
+    status: PAYMENT_ORDER_STATUS.CREATED,
+    expiresAt: { $lte: now },
+    bookingId: { $exists: false },
+    razorpayPaymentId: { $exists: false },
+  })
+    .select("_id")
+    .limit(200);
+
+  const createdIds = createdToExpire.map((o) => o._id);
+  let created = 0;
+  if (createdIds.length > 0) {
+    const createdResult = await PaymentOrder.updateMany(
+      { _id: { $in: createdIds }, status: PAYMENT_ORDER_STATUS.CREATED },
+      {
+        $set: {
+          status: PAYMENT_ORDER_STATUS.EXPIRED,
+          failureReason: "expired_by_sweeper",
+        },
+        $unset: { processingAt: 1 },
       },
-      $unset: { processingAt: 1 },
-    },
-  );
+    );
+    created = createdResult.modifiedCount || 0;
+    for (const id of createdIds) {
+      await releaseCheckoutHold(id);
+    }
+  }
 
   const staleProcessing = await PaymentOrder.find({
     status: PAYMENT_ORDER_STATUS.PROCESSING,
@@ -947,12 +1015,14 @@ const expireStalePaymentOrders = async () => {
             : "expired_stale_processing";
         order.processingAt = undefined;
         await order.save();
+        await releaseCheckoutHold(order._id);
         processingCredited += 1;
       } else {
         order.status = PAYMENT_ORDER_STATUS.EXPIRED;
         order.failureReason = "expired_stale_processing";
         order.processingAt = undefined;
         await order.save();
+        await releaseCheckoutHold(order._id);
         processingExpired += 1;
       }
     } catch (err) {
@@ -963,7 +1033,6 @@ const expireStalePaymentOrders = async () => {
     }
   }
 
-  const created = createdResult.modifiedCount || 0;
   const processing = processingCredited + processingExpired;
 
   if (created + processing > 0) {

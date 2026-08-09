@@ -195,8 +195,7 @@ exports.previewSettlementJob = async (req, res) => {
         let shopCount = 0;
 
         settlementGroups.forEach(group => {
-            const rawNet = group.totalBarberNet - group.totalAdminNet;
-            const netAmount = roundMoney(rawNet);
+            const netAmount = roundMoney(group.totalNetAdminToShop || 0);
             shopCount++;
 
             if (netAmount >= 0) {

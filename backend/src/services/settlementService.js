@@ -1,8 +1,39 @@
 const Booking = require("../models/Booking");
 const Settlement = require("../models/Settlement");
+const { acquireJobLock, releaseJobLock } = require("../utils/jobLock");
+const { warn: logWarn } = require("../utils/logger");
+
+const SETTLEMENT_JOB_LOCK_KEY = "settlement-job";
+const SETTLING_STALE_MS = 30 * 60 * 1000;
 
 const roundMoney = (amount) =>
   Math.round((amount + Number.EPSILON) * 100) / 100;
+
+/**
+ * Cash booked at salon with wallet credit: platform already holds the wallet
+ * slice; shop only holds amountDue. Net transfer shop↔admin:
+ *   barberNet - shopCashHeld  (= walletApplied - adminNet when formulas hold)
+ */
+const shopCashHeld = (booking) => {
+  const method = (booking.paymentMethod || "CASH").toUpperCase();
+  const isCash = method === "CASH" || method === "PAY_AT_VENUE";
+  if (!isCash) return 0;
+
+  if (typeof booking.amountDue === "number") {
+    return roundMoney(Math.max(0, booking.amountDue));
+  }
+
+  // Legacy rows without amountDue: full cash assumed when BARBER collected.
+  if (booking.amountCollectedBy === "BARBER") {
+    return roundMoney(booking.finalPrice ?? booking.totalPrice ?? 0);
+  }
+  return 0;
+};
+
+const bookingNetAdminToShop = (booking) => {
+  const barberNet = roundMoney(booking.barberNetRevenue || 0);
+  return roundMoney(barberNet - shopCashHeld(booking));
+};
 
 const pendingSettlementMatch = (cutoffDateStr) => {
   const query = {
@@ -27,30 +58,43 @@ const pendingSettlementMatch = (cutoffDateStr) => {
   return query;
 };
 
+/** Aggregation expression: net admin→shop for one booking document. */
+const settlementNetExpression = {
+  $subtract: [
+    { $ifNull: ["$barberNetRevenue", 0] },
+    {
+      $cond: [
+        {
+          $in: [
+            { $toUpper: { $ifNull: ["$paymentMethod", "CASH"] } },
+            ["CASH", "PAY_AT_VENUE"],
+          ],
+        },
+        {
+          $ifNull: [
+            "$amountDue",
+            {
+              $cond: [
+                { $eq: ["$amountCollectedBy", "BARBER"] },
+                { $ifNull: ["$finalPrice", 0] },
+                0,
+              ],
+            },
+          ],
+        },
+        0,
+      ],
+    },
+  ],
+};
+
 const settlementGroupStage = {
   $group: {
     _id: "$shopId",
     bookings: { $push: "$_id" },
     minDate: { $min: "$date" },
     maxDate: { $max: "$date" },
-    totalAdminNet: {
-      $sum: {
-        $cond: [
-          { $eq: ["$amountCollectedBy", "BARBER"] },
-          "$adminNetRevenue",
-          0,
-        ],
-      },
-    },
-    totalBarberNet: {
-      $sum: {
-        $cond: [
-          { $eq: ["$amountCollectedBy", "ADMIN"] },
-          "$barberNetRevenue",
-          0,
-        ],
-      },
-    },
+    totalNetAdminToShop: { $sum: settlementNetExpression },
   },
 };
 
@@ -59,10 +103,11 @@ const calculateNetFromBookings = (bookings) => {
   let shopOwesAdmin = 0;
 
   bookings.forEach((booking) => {
-    if (booking.amountCollectedBy === "ADMIN") {
-      adminOwesShop += booking.barberNetRevenue || 0;
-    } else if (booking.amountCollectedBy === "BARBER") {
-      shopOwesAdmin += booking.adminNetRevenue || 0;
+    const net = bookingNetAdminToShop(booking);
+    if (net >= 0) {
+      adminOwesShop += net;
+    } else {
+      shopOwesAdmin += -net;
     }
   });
 
@@ -97,13 +142,32 @@ const claimBookingsForSettlement = async (bookingIds, session) => {
     const booking = await Booking.findOneAndUpdate(
       claimableBookingFilter(bookingId),
       { $set: { settlementStatus: "SETTLING" } },
-      { session, returnDocument: 'after' },
+      { session, returnDocument: "after" },
     );
 
     if (booking) claimed.push(booking);
   }
 
   return claimed;
+};
+
+/** Reset orphaned SETTLING rows after a crashed settlement attempt. */
+const recoverStaleSettlingBookings = async (staleMs = SETTLING_STALE_MS) => {
+  const cutoff = new Date(Date.now() - staleMs);
+  const result = await Booking.updateMany(
+    {
+      settlementStatus: "SETTLING",
+      settlementId: { $exists: false },
+      updatedAt: { $lte: cutoff },
+    },
+    { $set: { settlementStatus: "PENDING" } },
+  );
+
+  const recovered = result.modifiedCount || 0;
+  if (recovered > 0) {
+    logWarn(`Recovered ${recovered} stale SETTLING booking(s)`);
+  }
+  return recovered;
 };
 
 class SettlementRaceError extends Error {
@@ -147,8 +211,7 @@ const createSettlementFromBookings = async ({
           end: new Date(Math.max(...dates)),
         },
         notes:
-          notes ||
-          `Settlement for ${bookings.length} booking(s).`,
+          notes || `Settlement for ${bookings.length} booking(s).`,
       },
     ],
     { session },
@@ -211,26 +274,23 @@ const settleShopBookings = async ({
   });
 };
 
-let settlementJobInFlight = false;
+const acquireSettlementJobLock = async () =>
+  acquireJobLock(SETTLEMENT_JOB_LOCK_KEY, 45 * 60 * 1000);
 
-const acquireSettlementJobLock = () => {
-  if (settlementJobInFlight) return false;
-  settlementJobInFlight = true;
-  return true;
-};
-
-const releaseSettlementJobLock = () => {
-  settlementJobInFlight = false;
-};
+const releaseSettlementJobLock = async (owner) =>
+  releaseJobLock(SETTLEMENT_JOB_LOCK_KEY, owner);
 
 module.exports = {
   SettlementRaceError,
   pendingSettlementMatch,
   settlementGroupStage,
+  settlementNetExpression,
   calculateNetFromBookings,
+  bookingNetAdminToShop,
   claimBookingsForSettlement,
   createSettlementFromBookings,
   settleShopBookings,
+  recoverStaleSettlingBookings,
   acquireSettlementJobLock,
   releaseSettlementJobLock,
 };

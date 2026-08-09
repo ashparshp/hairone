@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, ScrollView, Alert, Linking, Modal } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, ScrollView, Alert, Modal, TextInput, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -12,7 +12,7 @@ import {
   ownerStyles,
 } from '../../components/owner/OwnerUI';
 import { format } from 'date-fns';
-import { Info, Wallet, TrendingUp, TrendingDown, Clock, X } from 'lucide-react-native';
+import { TrendingUp, TrendingDown, Clock, X } from 'lucide-react-native';
 
 export default function ShopRevenueStats() {
   const router = useRouter();
@@ -196,9 +196,16 @@ function SettlementDetailModal({ settlement, visible, onClose }: { settlement: a
     const [processing, setProcessing] = useState(false);
     const [details, setDetails] = useState<any>(null);
     const [loadingDetails, setLoadingDetails] = useState(true);
+    const [showRefModal, setShowRefModal] = useState(false);
+    const [transferRef, setTransferRef] = useState('');
 
     const isCollection = settlement.type === 'COLLECTION';
-    const isPending = settlement.status.includes('PENDING');
+    const isPending =
+      settlement.status.includes('PENDING') ||
+      settlement.status === 'PAYMENT_SUBMITTED';
+    const canSubmitPayment =
+      isCollection &&
+      (settlement.status.includes('PENDING') || settlement.status === 'GENERATED');
 
     useEffect(() => {
         if (visible) fetchDetails();
@@ -215,21 +222,51 @@ function SettlementDetailModal({ settlement, visible, onClose }: { settlement: a
         }
     };
 
-    const handlePay = async () => {
+    const submitPayment = async (reference: string) => {
+        const trimmed = reference.trim();
+        if (trimmed.length < 4) {
+            Alert.alert("Reference required", "Enter your bank/UPI transfer reference (at least 4 characters).");
+            return;
+        }
         setProcessing(true);
         try {
-            const res = await api.post(`/finance/settlements/${settlement._id}/pay`);
-            if (res.data.link) {
-                Linking.openURL(res.data.link);
-                Alert.alert("Payment Initiated", "Please complete the payment in the browser window.");
-            } else {
-                 Alert.alert("Error", "No payment link returned.");
-            }
+            const res = await api.post(`/finance/settlements/${settlement._id}/pay`, {
+                reference: trimmed,
+            });
+            setShowRefModal(false);
+            setTransferRef('');
+            Alert.alert(
+                "Submitted",
+                res.data?.message || "Payment marked as submitted. Admin will confirm after verification.",
+            );
+            onClose();
         } catch (e: any) {
-            Alert.alert("Error", e.response?.data?.message || "Failed to initiate payment.");
+            Alert.alert("Error", e.response?.data?.message || "Failed to record payment.");
         } finally {
             setProcessing(false);
         }
+    };
+
+    const handlePay = () => {
+        if (Platform.OS === 'ios' && typeof Alert.prompt === 'function') {
+            Alert.prompt(
+                "Transfer reference",
+                "Enter your bank/UPI transfer reference",
+                [
+                    { text: "Cancel", style: "cancel" },
+                    {
+                        text: "Submit",
+                        onPress: (value?: string) => {
+                            if (value != null) submitPayment(value);
+                        },
+                    },
+                ],
+                "plain-text",
+            );
+            return;
+        }
+        setTransferRef('');
+        setShowRefModal(true);
     };
 
     // --- Calculation Logic ---
@@ -289,14 +326,19 @@ function SettlementDetailModal({ settlement, visible, onClose }: { settlement: a
                              )}
                          </View>
 
-                         {isCollection && isPending && (
+                         {canSubmitPayment && (
                              <TouchableOpacity
-                                style={{marginTop: 20, backgroundColor: '#ef4444', paddingVertical: 16, width: '100%', borderRadius: 12, alignItems: 'center'}}
+                                style={{marginTop: 20, backgroundColor: colors.statusDanger, paddingVertical: 16, width: '100%', borderRadius: 12, alignItems: 'center'}}
                                 onPress={handlePay}
                                 disabled={processing}
                              >
-                                 {processing ? <ActivityIndicator color="white" /> : <Text style={{color: 'white', fontWeight: 'bold', fontSize: 18}}>Pay Now</Text>}
+                                 {processing ? <ActivityIndicator color="white" /> : <Text style={{color: 'white', fontWeight: '600', fontSize: 16}}>Submit transfer reference</Text>}
                              </TouchableOpacity>
+                         )}
+                         {isCollection && settlement.status === 'PAYMENT_SUBMITTED' && (
+                             <Text style={{ color: colors.textMuted, marginTop: 16, textAlign: 'center' }}>
+                               Transfer submitted — waiting for admin confirmation.
+                             </Text>
                          )}
                     </View>
 
@@ -318,6 +360,48 @@ function SettlementDetailModal({ settlement, visible, onClose }: { settlement: a
                         <Text style={{color: colors.textMuted, textAlign:'center'}}>No booking details found.</Text>
                     )}
                 </ScrollView>
+
+                <Modal visible={showRefModal} transparent animationType="fade">
+                    <View style={styles.refOverlay}>
+                        <View style={[styles.refCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                            <Text style={[styles.refTitle, { color: colors.text }]}>Transfer reference</Text>
+                            <Text style={{ color: colors.textMuted, fontSize: 13, marginBottom: 12 }}>
+                                Enter your bank/UPI transfer reference
+                            </Text>
+                            <TextInput
+                                value={transferRef}
+                                onChangeText={setTransferRef}
+                                placeholder="e.g. UPI/REF1234"
+                                placeholderTextColor={colors.textMuted}
+                                autoCapitalize="characters"
+                                style={[
+                                    styles.refInput,
+                                    { color: colors.text, borderColor: colors.border, backgroundColor: colors.background },
+                                ]}
+                            />
+                            <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+                                <TouchableOpacity
+                                    style={[styles.refBtn, { backgroundColor: colors.surfaceSoft, borderColor: colors.border, borderWidth: 1 }]}
+                                    onPress={() => { setShowRefModal(false); setTransferRef(''); }}
+                                    disabled={processing}
+                                >
+                                    <Text style={{ color: colors.text, fontWeight: '700' }}>Cancel</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[styles.refBtn, { backgroundColor: '#ef4444' }]}
+                                    onPress={() => submitPayment(transferRef)}
+                                    disabled={processing}
+                                >
+                                    {processing ? (
+                                        <ActivityIndicator color="white" />
+                                    ) : (
+                                        <Text style={{ color: 'white', fontWeight: '700' }}>Submit</Text>
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </Modal>
             </View>
          </Modal>
     );
@@ -346,4 +430,31 @@ const styles = StyleSheet.create({
   modalContainer: { flex: 1, padding: 20 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, marginTop: 20 },
   modalTitle: { fontSize: 20, fontWeight: 'bold' },
+
+  refOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  refCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 20,
+  },
+  refTitle: { fontSize: 18, fontWeight: '700', marginBottom: 6 },
+  refInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  refBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+  },
 });

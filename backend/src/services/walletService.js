@@ -43,8 +43,10 @@ class WalletServiceError extends Error {
   }
 }
 
-const getWalletBalance = async (userId) => {
-  const user = await User.findById(userId).select("walletBalance");
+const getWalletBalance = async (userId, session = null) => {
+  let q = User.findById(userId).select("walletBalance");
+  if (session) q = q.session(session);
+  const user = await q;
   return roundMoney(user?.walletBalance || 0);
 };
 
@@ -69,21 +71,34 @@ const creditWallet = async (
     throw new WalletServiceError(404, "User not found.");
   }
 
-  await WalletTransaction.create(
-    [
-      {
+  try {
+    await WalletTransaction.create(
+      [
+        {
+          userId,
+          type: "credit",
+          amount: creditAmount,
+          balanceAfter: roundMoney(updated.walletBalance),
+          reason,
+          referenceType,
+          referenceId,
+          note,
+        },
+      ],
+      session ? { session } : undefined,
+    );
+  } catch (err) {
+    // Duplicate ledger row — already posted; undo our balance bump.
+    if (err?.code === 11000) {
+      await User.findByIdAndUpdate(
         userId,
-        type: "credit",
-        amount: creditAmount,
-        balanceAfter: roundMoney(updated.walletBalance),
-        reason,
-        referenceType,
-        referenceId,
-        note,
-      },
-    ],
-    session ? { session } : undefined,
-  );
+        { $inc: { walletBalance: -creditAmount } },
+        { session },
+      );
+      return getWalletBalance(userId, session);
+    }
+    throw err;
+  }
 
   return roundMoney(updated.walletBalance);
 };
@@ -96,7 +111,7 @@ const debitWallet = async (
 ) => {
   const debitAmount = roundMoney(amount);
   if (debitAmount <= 0) {
-    return getWalletBalance(userId);
+    return getWalletBalance(userId, session);
   }
 
   const updated = await User.findOneAndUpdate(
@@ -109,21 +124,34 @@ const debitWallet = async (
     throw new WalletServiceError(400, "Insufficient wallet balance.");
   }
 
-  await WalletTransaction.create(
-    [
-      {
+  try {
+    await WalletTransaction.create(
+      [
+        {
+          userId,
+          type: "debit",
+          amount: debitAmount,
+          balanceAfter: roundMoney(updated.walletBalance),
+          reason,
+          referenceType,
+          referenceId,
+          note,
+        },
+      ],
+      session ? { session } : undefined,
+    );
+  } catch (err) {
+    // Duplicate ledger row — already posted; restore the debit.
+    if (err?.code === 11000) {
+      await User.findByIdAndUpdate(
         userId,
-        type: "debit",
-        amount: debitAmount,
-        balanceAfter: roundMoney(updated.walletBalance),
-        reason,
-        referenceType,
-        referenceId,
-        note,
-      },
-    ],
-    session ? { session } : undefined,
-  );
+        { $inc: { walletBalance: debitAmount } },
+        { session },
+      );
+      return getWalletBalance(userId, session);
+    }
+    throw err;
+  }
 
   return roundMoney(updated.walletBalance);
 };

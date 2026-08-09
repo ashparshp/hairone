@@ -1,8 +1,14 @@
 const User = require('../models/User');
+const Booking = require('../models/Booking');
+const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../config/jwt');
 const { checkRateLimit } = require('../utils/rateLimitUtils');
 const { withSignedUserAvatar } = require('../utils/imageUrl');
+const {
+  cancelBookingRecord,
+  markBookingNoShow,
+} = require('../services/bookingCancellationService');
 const {
   normalizeIndianPhone,
   phoneLookupVariants,
@@ -192,5 +198,61 @@ exports.logout = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Logout failed' });
+  }
+};
+
+exports.deleteAccount = async (req, res) => {
+  const session = await mongoose.startSession();
+  try {
+    session.startTransaction();
+
+    const userId = req.user._id;
+    const bookings = await Booking.find({
+      userId,
+      status: { $in: ['upcoming', 'pending', 'checked-in'] },
+    }).session(session);
+
+    for (const booking of bookings) {
+      if (booking.status === 'checked-in') {
+        await markBookingNoShow(booking, {
+          session,
+          reasonNote: 'Account deleted',
+        });
+      } else {
+        await cancelBookingRecord(booking, {
+          session,
+          reasonNote: 'Account deleted',
+        });
+      }
+    }
+
+    await User.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          phone: `deleted_${userId}`,
+          name: '',
+          email: '',
+          avatar: '',
+          favorites: [],
+          deletedAt: new Date(),
+        },
+        $unset: { partnerDraft: 1 },
+        $inc: { tokenVersion: 1 },
+      },
+      { session },
+    );
+
+    await session.commitTransaction();
+    res.json({ message: 'Account deleted' });
+  } catch (error) {
+    if (session.inTransaction()) await session.abortTransaction();
+    console.error(error);
+    if (error?.status) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    res.status(500).json({ message: 'Failed to delete account' });
+  } finally {
+    session.endSession();
   }
 };

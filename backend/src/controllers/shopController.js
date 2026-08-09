@@ -3,7 +3,10 @@ const Barber = require("../models/Barber");
 const User = require("../models/User");
 const Booking = require("../models/Booking");
 const mongoose = require("mongoose");
-const { withSignedShopImages } = require("../utils/imageUrl");
+const {
+  withSignedShopImages,
+  canonicalImageKey,
+} = require("../utils/imageUrl");
 const { getISTTime } = require("../utils/dateUtils");
 const {
   timeToMinutes,
@@ -19,6 +22,9 @@ const {
   parseISO,
   endOfDay,
 } = require("date-fns");
+const {
+  settlementNetExpression,
+} = require("../services/settlementService");
 
 /**
  * =================================================================================================
@@ -1101,32 +1107,12 @@ exports.getShopRevenue = async (req, res) => {
             },
           },
 
-          // Net Settlement Balance for Pending Bookings
-          // Only calculate for PENDING settlement status
+          // Positive = shop owes admin; negative = admin owes shop.
           pendingSettlement: {
             $sum: {
               $cond: [
                 { $eq: ["$settlementStatus", "PENDING"] },
-                {
-                  $subtract: [
-                    // Debit: What Barber owes Admin (Admin Net Revenue from Cash Sales)
-                    {
-                      $cond: [
-                        { $eq: ["$amountCollectedBy", "BARBER"] },
-                        { $ifNull: ["$adminNetRevenue", 0] }, // Fallback 0 for old data
-                        0,
-                      ],
-                    },
-                    // Credit: What Admin owes Barber (Barber Net Revenue from Online Sales)
-                    {
-                      $cond: [
-                        { $eq: ["$amountCollectedBy", "ADMIN"] },
-                        { $ifNull: ["$barberNetRevenue", 0] },
-                        0,
-                      ],
-                    },
-                  ],
-                },
+                { $subtract: [0, settlementNetExpression] },
                 0,
               ],
             },
@@ -1230,15 +1216,28 @@ exports.deleteGalleryImage = async (req, res) => {
     if (!imageUrl)
       return res.status(400).json({ message: "Image URL is required" });
 
-    const shop = await Shop.findByIdAndUpdate(
-      id,
-      { $pull: { gallery: imageUrl } },
-      { returnDocument: 'after' },
-    );
-
+    const shop = await Shop.findById(id);
     if (!shop) return res.status(404).json({ message: "Shop not found" });
 
-    res.json(await withSignedShopImages(shop));
+    // Match signed or unsigned URL by canonical object key.
+    const targetKey = canonicalImageKey(imageUrl);
+    const storedUrl = (shop.gallery || []).find((entry) => {
+      if (entry === imageUrl) return true;
+      if (!targetKey) return false;
+      return canonicalImageKey(entry) === targetKey;
+    });
+
+    if (!storedUrl) {
+      return res.status(404).json({ message: "Gallery image not found" });
+    }
+
+    const updated = await Shop.findByIdAndUpdate(
+      id,
+      { $pull: { gallery: storedUrl } },
+      { returnDocument: "after" },
+    );
+
+    res.json(await withSignedShopImages(updated));
   } catch (e) {
     console.error(e);
     res.status(500).json({ message: "Failed to delete gallery image" });

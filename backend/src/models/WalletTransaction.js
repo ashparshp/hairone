@@ -31,4 +31,13 @@ const walletTransactionSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+// Idempotent ledger posts keyed by reason + reference + direction.
+walletTransactionSchema.index(
+  { reason: 1, referenceId: 1, type: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { referenceId: { $exists: true } },
+  },
+);
+
 module.exports = mongoose.model("WalletTransaction", walletTransactionSchema);

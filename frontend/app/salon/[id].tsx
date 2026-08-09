@@ -13,8 +13,14 @@ import api, { getShopReviews } from '../../services/api';
 import { openRazorpayCheckout } from '../../services/razorpay';
 import {
   createBookingPaymentOrder,
+  resumePendingPayment,
   verifyBookingPaymentWithRecovery,
 } from '../../services/payments';
+import {
+  clearPendingPayment,
+  getPendingPayment,
+  savePendingPayment,
+} from '../../services/pendingPayment';
 import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { formatLocalDate } from '../../utils/date';
@@ -107,6 +113,104 @@ export default function ShopDetailsScreen() {
   useEffect(() => {
     fetchShopDetails();
     fetchConfig();
+  }, [id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const shopId = String(id || "");
+    if (!shopId) return;
+
+    const resume = async () => {
+      const pending = await getPendingPayment();
+      if (cancelled || !pending || pending.shopId !== shopId) return;
+
+      try {
+        // If checkout returned payment ids before a crash, finish verify/recovery.
+        if (pending.razorpayPaymentId && pending.razorpaySignature) {
+          try {
+            const verifyResponse = await verifyBookingPaymentWithRecovery({
+              paymentOrderId: pending.paymentOrderId,
+              razorpayOrderId: pending.razorpayOrderId,
+              razorpayPaymentId: pending.razorpayPaymentId,
+              razorpaySignature: pending.razorpaySignature,
+            });
+            if (cancelled) return;
+            await clearPendingPayment();
+            const bookingId =
+              getBookingId(verifyResponse.booking) ||
+              verifyResponse.bookingId ||
+              verifyResponse.paymentOrder?.bookingId ||
+              null;
+            await refreshUser();
+            showToast("Payment confirmed", "success");
+            if (bookingId) {
+              router.replace({
+                pathname: "/salon/success",
+                params: { bookingId },
+              } as any);
+            }
+            return;
+          } catch (verifyErr: any) {
+            const msg =
+              verifyErr?.response?.data?.message ||
+              verifyErr?.message ||
+              "";
+            if (msg.includes("credited to your account")) {
+              if (cancelled) return;
+              await clearPendingPayment();
+              await refreshUser();
+              showToast(msg, "success");
+              return;
+            }
+            // Fall through to status poll
+          }
+        }
+
+        const paymentOrder = await resumePendingPayment(pending.paymentOrderId);
+        if (cancelled || !paymentOrder) return;
+
+        if (paymentOrder.status === "paid") {
+          await clearPendingPayment();
+          await refreshUser();
+          showToast("Payment confirmed", "success");
+          if (paymentOrder.bookingId) {
+            router.replace({
+              pathname: "/salon/success",
+              params: { bookingId: paymentOrder.bookingId },
+            } as any);
+          }
+          return;
+        }
+
+        if (
+          paymentOrder.status === "failed" &&
+          paymentOrder.failureReason?.includes("credited")
+        ) {
+          await clearPendingPayment();
+          await refreshUser();
+          showToast(paymentOrder.failureReason, "success");
+          return;
+        }
+
+        if (
+          paymentOrder.status === "created" ||
+          paymentOrder.status === "processing"
+        ) {
+          showToast("Complete your payment", "info");
+          return;
+        }
+
+        // expired / failed without credit
+        await clearPendingPayment();
+      } catch {
+        // Keep pending; user can retry booking/checkout
+      }
+    };
+
+    resume();
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   const fetchConfig = async () => {
@@ -307,6 +411,7 @@ export default function ShopDetailsScreen() {
                 if (!orderResponse.walletOnly) {
                     throw new Error('Unexpected payment required');
                 }
+                await clearPendingPayment();
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
                 showToast(
@@ -342,6 +447,7 @@ export default function ShopDetailsScreen() {
             const orderResponse = await createBookingPaymentOrder(bookingPayload);
 
             if (orderResponse.walletOnly) {
+                await clearPendingPayment();
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
                 showToast(
@@ -352,6 +458,13 @@ export default function ShopDetailsScreen() {
                 );
             } else {
                 const { paymentOrder, checkout, summary } = orderResponse;
+
+                await savePendingPayment({
+                  paymentOrderId: paymentOrder!.id,
+                  razorpayOrderId: checkout!.orderId || paymentOrder!.razorpayOrderId,
+                  shopId: String(shop._id),
+                  createdAt: Date.now(),
+                });
 
                 const paymentResult = await openRazorpayCheckout({
                     keyId: checkout!.keyId || config.razorpayKeyId,
@@ -372,12 +485,23 @@ export default function ShopDetailsScreen() {
                     throw new Error('Payment order mismatch');
                 }
 
+                await savePendingPayment({
+                  paymentOrderId: paymentOrder!.id,
+                  razorpayOrderId: paymentResult.razorpay_order_id,
+                  shopId: String(shop._id),
+                  createdAt: Date.now(),
+                  razorpayPaymentId: paymentResult.razorpay_payment_id,
+                  razorpaySignature: paymentResult.razorpay_signature,
+                });
+
                 const verifyResponse = await verifyBookingPaymentWithRecovery({
                     paymentOrderId: paymentOrder!.id,
                     razorpayOrderId: paymentResult.razorpay_order_id,
                     razorpayPaymentId: paymentResult.razorpay_payment_id,
                     razorpaySignature: paymentResult.razorpay_signature,
                 });
+
+                await clearPendingPayment();
 
                 confirmedBookingId =
                   getBookingId(verifyResponse.booking) ||
@@ -431,6 +555,7 @@ export default function ShopDetailsScreen() {
         console.log("Booking Error:", e);
         const serverMsg = e.response?.data?.message || e.message || "Booking failed";
         if (serverMsg.includes('credited to your account')) {
+            await clearPendingPayment();
             await refreshUser();
             showToast(serverMsg, "success");
             return;
@@ -438,6 +563,9 @@ export default function ShopDetailsScreen() {
         const msg = e?.message === 'Payment cancelled'
             ? 'Payment cancelled'
             : serverMsg;
+        if (e?.message === 'Payment cancelled') {
+            await clearPendingPayment();
+        }
         showToast(msg, "error");
     } finally {
         submitLockRef.current = false;

@@ -2,7 +2,10 @@ const User = require("../models/User");
 const Shop = require("../models/Shop");
 const Booking = require("../models/Booking");
 const mongoose = require("mongoose");
-const { cancelBookingRecord } = require("../services/bookingCancellationService");
+const {
+  cancelBookingRecord,
+  markBookingNoShow,
+} = require("../services/bookingCancellationService");
 const { withSignedShopImages } = require("../utils/imageUrl");
 
 const trimText = (value, max = 120) => {
@@ -273,10 +276,12 @@ exports.suspendShop = async (req, res) => {
 
     let cancelledCount = 0;
     for (const booking of bookings) {
-      await cancelBookingRecord(booking, {
-        session,
-        reasonNote: `Cancelled due to shop suspension: ${reason}`,
-      });
+      const reasonNote = `Cancelled due to shop suspension: ${reason}`;
+      if (booking.status === "checked-in") {
+        await markBookingNoShow(booking, { session, reasonNote });
+      } else {
+        await cancelBookingRecord(booking, { session, reasonNote });
+      }
       cancelledCount += 1;
     }
 
