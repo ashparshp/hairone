@@ -1,10 +1,11 @@
-# Syntax check → deploy backend to EC2.
+# Syntax check → deploy backend to EC2 → restart under systemd → verify.
 #
 # Repository secret (required):
-#   SSH_PRIVATE_KEY  = contents of hairone-server.pem
-#
+#   SSH_PRIVATE_KEY  = contents of the shared stack .pem
+# Repository variable (required):
+#   SSH_HOST         = Elastic IP of the shared box
 # Optional variables:
-#   SSH_HOST, SSH_USER, SSH_PORT, BACKEND_DEPLOY_PATH, PM2_APP_NAME
+#   SSH_USER, SSH_PORT, BACKEND_DEPLOY_PATH
 #
 # Never uploads .env (must already exist on the server).
 
@@ -25,15 +26,20 @@ concurrency:
 jobs:
   deploy:
     name: Backend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
-      SSH_HOST: ${{ vars.SSH_HOST || '3.85.219.147' }}
-      SSH_USER: ${{ vars.SSH_USER || 'ec2-user' }}
+      # No default. The previous literal IP now points at a terminated
+      # instance, and AWS recycles public IPs, so a stale default would ship
+      # this code and an SSH session to whoever holds that address next.
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_USER: ${{ vars.SSH_USER || 'ubuntu' }}
       SSH_PORT: ${{ vars.SSH_PORT || '22' }}
-      DEPLOY_PATH: ${{ vars.BACKEND_DEPLOY_PATH || '/home/ec2-user/hairone/backend' }}
-      PM2_APP_NAME: ${{ vars.PM2_APP_NAME || 'hairone-backend' }}
+      DEPLOY_PATH: ${{ vars.BACKEND_DEPLOY_PATH || '/srv/hairone/backend' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require SSH_HOST
+        run: test -n "$SSH_HOST" || { echo "set the SSH_HOST repository variable"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
@@ -66,20 +72,33 @@ jobs:
             -e "ssh -i ~/.ssh/deploy_key -p $SSH_PORT" \
             backend/ "${SSH_USER}@${SSH_HOST}:${DEPLOY_PATH}/"
 
-      - name: Install deps and restart pm2
+      - name: Install deps and restart
         run: |
-          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" \
-            "set -e
-             cd '${DEPLOY_PATH}'
-             if [ ! -f .env ]; then
-               echo 'ERROR: missing .env on server at ${DEPLOY_PATH}/.env'
-               exit 1
-             fi
-             npm ci --omit=dev
-             if pm2 describe '${PM2_APP_NAME}' >/dev/null 2>&1; then
-               pm2 restart '${PM2_APP_NAME}' --update-env
-             else
-               pm2 start src/index.js --name '${PM2_APP_NAME}'
-             fi
-             pm2 save
-             pm2 status '${PM2_APP_NAME}'"
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" bash -euo pipefail <<EOF
+            cd "${DEPLOY_PATH}"
+
+            test -f .env || { echo "missing ${DEPLOY_PATH}/.env"; exit 1; }
+
+            npm ci --omit=dev
+
+            # -n because this script arrives on stdin. An interactive sudo
+            # would read the rest of it as a password attempt.
+            sudo -n systemctl restart hairone-api
+          EOF
+
+      - name: Verify health
+        # Without this the job goes green whenever systemd accepts the start,
+        # even if the process then crash-loops on a bad env or a Mongo timeout.
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" bash -euo pipefail <<'EOF'
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:8000/api/ping >/dev/null; then
+                echo "healthy after ${i}s"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "API did not respond on /api/ping; last 50 journal lines:"
+            journalctl -u hairone-api -n 50 --no-pager
+            exit 1
+          EOF
