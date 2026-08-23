@@ -10,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://hairone.duckdns.org/api"
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
       }
     },
     "preview-apk": {
@@ -19,7 +19,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://hairone.duckdns.org/api"
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
       }
     }
   },
