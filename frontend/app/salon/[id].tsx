@@ -23,15 +23,21 @@ import {
 } from '../../services/pendingPayment';
 import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatLocalDate } from '../../utils/date';
+import { formatBookingDay } from '../../utils/bookingDisplay';
 import { getBookingId } from '../../utils/ticket';
 import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
 import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
+
+const money = (n: number) => `₹${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 export default function ShopDetailsScreen() {
   const params = useLocalSearchParams();
   const { id, name, address, rating, reviewCount, rebook } = params;
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
   const { user, login, token, refreshUser } = useAuth();
   const { showToast } = useToast();
   const { colors, theme } = useTheme(); 
@@ -257,7 +263,7 @@ export default function ShopDetailsScreen() {
       setCashLimitsError(false);
       api.get(`/bookings/limits?date=${dateStr}`).then((res) => {
         setCashLimits(res.data);
-        if (res.data.remaining <= 0 && paymentMethod === 'cash') {
+        if (res.data.remaining <= 0 && paymentMethod === 'cash' && config.onlinePaymentsEnabled) {
           setPaymentMethod('online');
         }
       }).catch(() => {
@@ -370,6 +376,10 @@ export default function ShopDetailsScreen() {
     : 0;
   const amountDuePreview = Math.max(0, discountedTotal - walletCreditPreview);
   const requiresPayment = amountDuePreview > 0;
+  const cashAllowed = cashLimitsError || cashLimits.remaining > 0;
+  const canPay = !requiresPayment || cashAllowed || config.onlinePaymentsEnabled;
+  const usesPrepaid = walletCreditPreview > 0 || (requiresPayment && paymentMethod === 'online');
+  const serviceSummary = selectedServices.length === 1 ? selectedServices[0].name : `${selectedServices.length} services`;
 
   const slotsSeq = useRef(0);
   const fetchSlots = async () => {
@@ -716,7 +726,7 @@ export default function ShopDetailsScreen() {
                 </TouchableOpacity>
             </View>
 
-            <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: 140}}>
+            <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: footerHeight + 24}}>
 
                 {/* SERVICES LIST (BIGGER FONT ON NAME) */}
                 {activeTab === 'services' && (
@@ -916,8 +926,8 @@ export default function ShopDetailsScreen() {
 
                                 {/* Action Button */}
                                 <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
-                                    <View style={[styles.comboBookBtn, { backgroundColor: isSelected ? '#10b981' : (isDark ? '#eab308' : '#0f172a') }]}>
-                                        <Text style={[styles.comboBookBtnText, { color: isDark ? '#000000' : '#ffffff' }]}>
+                                    <View style={[styles.comboBookBtn, { backgroundColor: isSelected ? '#10b981' : colors.buttonBackground }]}>
+                                        <Text style={[styles.comboBookBtnText, { color: colors.buttonText }]}>
                                             {isSelected ? 'Selected' : 'Book Package'}
                                         </Text>
                                         {isSelected && (
@@ -1013,7 +1023,7 @@ export default function ShopDetailsScreen() {
       {/* --- STEP 2: BARBER & SLOT --- */}
       {step === 2 && (
         <SlideInView key="step2" from="right" style={{flex: 1}}>
-        <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: 160}}>
+        <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: footerHeight + 24}}>
             <Text style={[styles.sectionTitle, {color: colors.textMuted, marginTop: 0}]}>Choose Professional</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 24}}>
                 <TouchableOpacity 
@@ -1131,7 +1141,7 @@ export default function ShopDetailsScreen() {
       {/* --- STEP 3: SUMMARY & PAYMENT --- */}
       {step === 3 && (
          <SlideInView key="step3" from="right" style={{flex: 1}}>
-         <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20}}>
+         <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: footerHeight + 24}}>
             
             <View style={{marginBottom: 8}}>
                 <Text style={[styles.sectionTitle, {color: colors.textMuted, marginTop: 0}]}>Review Details</Text>
@@ -1142,7 +1152,7 @@ export default function ShopDetailsScreen() {
                 <View style={styles.receiptHeader}>
                     <View style={styles.receiptRow}>
                         <Calendar size={16} color={colors.textMuted} />
-                        <Text style={[styles.receiptText, {color: colors.text}]}>{selectedDate.toDateString()}</Text>
+                        <Text style={[styles.receiptText, {color: colors.text}]}>{formatBookingDay(formatLocalDate(selectedDate))}</Text>
                     </View>
                     <View style={styles.receiptRow}>
                         <Clock size={16} color={colors.textMuted} />
@@ -1154,7 +1164,7 @@ export default function ShopDetailsScreen() {
                 <View style={[styles.receiptRow, {marginBottom: 16}]}>
                     <User size={16} color={colors.textMuted} />
                     <Text style={[styles.receiptText, {color: colors.text, fontWeight: '600'}]}>
-                        {selectedBarberId === 'any' ? 'Random Professional' : barbers.find((b:any) => b._id === selectedBarberId)?.name}
+                        {selectedBarberId === 'any' ? 'Any professional' : barbers.find((b:any) => b._id === selectedBarberId)?.name}
                     </Text>
                 </View>
 
@@ -1173,7 +1183,7 @@ export default function ShopDetailsScreen() {
                                     </Text>
                                 )}
                             </View>
-                            <Text style={{color: colors.text, fontWeight: '600', fontSize: 13}}>₹{s.price.toFixed(2)}</Text>
+                            <Text style={{color: colors.text, fontWeight: '600', fontSize: 13}}>{money(s.price)}</Text>
                         </View>
                     ))}
                 </View>
@@ -1185,12 +1195,12 @@ export default function ShopDetailsScreen() {
                 <View style={{gap: 6}}>
                     <View style={styles.receiptRowBetween}>
                         <Text style={{color: colors.textMuted, fontSize: 13}}>Subtotal</Text>
-                        <Text style={{color: colors.text, fontSize: 13}}>₹{calculateTotal().toFixed(2)}</Text>
+                        <Text style={{color: colors.text, fontSize: 13}}>{money(calculateTotal())}</Text>
                     </View>
                     {config.userDiscountRate > 0 && (
                         <View style={styles.receiptRowBetween}>
                             <Text style={{color: '#10b981', fontSize: 13}}>Discount ({config.userDiscountRate}%)</Text>
-                            <Text style={{color: '#10b981', fontSize: 13}}>- ₹{(calculateTotal() * (config.userDiscountRate / 100)).toFixed(2)}</Text>
+                            <Text style={{color: '#10b981', fontSize: 13}}>- {money((calculateTotal() * (config.userDiscountRate / 100)))}</Text>
                         </View>
                     )}
                     {walletBalance > 0 && (
@@ -1207,7 +1217,7 @@ export default function ShopDetailsScreen() {
                           <View style={{flex: 1}}>
                             <Text style={{color: colors.text, fontWeight: '600'}}>Use account credit</Text>
                             <Text style={{color: colors.textMuted, fontSize: 12, marginTop: 2}}>
-                              Available balance: ₹{walletBalance.toFixed(2)}
+                              Available balance: {money(walletBalance)}
                             </Text>
                           </View>
                           <View style={[styles.radioCircle, {borderColor: useWalletCredit ? '#10b981' : colors.textMuted}]}>
@@ -1218,7 +1228,7 @@ export default function ShopDetailsScreen() {
                     {walletCreditPreview > 0 && (
                         <View style={styles.receiptRowBetween}>
                             <Text style={{color: '#10b981', fontSize: 13}}>Account credit</Text>
-                            <Text style={{color: '#10b981', fontSize: 13}}>- ₹{walletCreditPreview.toFixed(2)}</Text>
+                            <Text style={{color: '#10b981', fontSize: 13}}>- {money(walletCreditPreview)}</Text>
                         </View>
                     )}
                     <View style={[styles.receiptRowBetween, {marginTop: 8}]}>
@@ -1229,8 +1239,8 @@ export default function ShopDetailsScreen() {
                               ? 'Pay at salon'
                               : 'Pay now'}
                         </Text>
-                        <Text style={{color: isDark ? '#facc15' : '#0f172a', fontWeight: 'bold', fontSize: 20}}>
-                            ₹{amountDuePreview.toFixed(2)}
+                        <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 20}}>
+                            {money(amountDuePreview)}
                         </Text>
                     </View>
                 </View>
@@ -1238,86 +1248,69 @@ export default function ShopDetailsScreen() {
 
             {requiresPayment && (
               <>
-                <Text style={[styles.sectionTitle, {color: colors.textMuted, marginTop: 24}]}>Payment Method</Text>
+                <Text style={[styles.sectionTitle, {color: colors.textMuted, marginTop: 24}]}>Payment</Text>
 
-                <TouchableOpacity 
-                    activeOpacity={cashLimits.remaining > 0 ? 0.9 : 1}
-                    style={[
-                        styles.payOption, 
-                        {
-                            backgroundColor: isDark ? '#18181b' : '#ffffff', 
-                            borderColor: paymentMethod === 'cash' ? '#10b981' : (isDark ? '#27272a' : '#e2e8f0'),
-                            borderWidth: paymentMethod === 'cash' ? 2 : 1,
-                            opacity: cashLimits.remaining > 0 ? 1 : 0.5,
-                        }
-                    ]} 
-                    onPress={() => {
-                      if (cashLimits.remaining > 0) setPaymentMethod('cash');
-                    }}
-                    disabled={cashLimits.remaining <= 0}
-                >
-                    <View style={styles.payIconBg}>
-                        <Banknote size={20} color={isDark ? '#eab308' : '#ca8a04'} />
-                    </View>
-                    <View style={{flex: 1}}>
-                        <Text style={[styles.payTitle, {color: colors.text}]}>Pay at Salon</Text>
-                        {cashLimitsError ? (
-                          <Text style={{ color: '#ef4444', fontSize: 12, marginTop: 4 }}>
-                            Could not verify cash booking limits. Online payment recommended.
-                          </Text>
-                        ) : (
-                          <Text style={[styles.paySub, {color: colors.textMuted}]}>
-                          {cashLimits.remaining > 0
-                            ? `Pay at the salon after service (${cashLimits.remaining}/${cashLimits.limit} cash bookings left this month)`
-                            : `Monthly cash booking limit reached (${cashLimits.limit}/${cashLimits.limit})`}
-                          </Text>
-                        )}
-                    </View>
-                    <View style={[styles.radioCircle, {borderColor: paymentMethod === 'cash' ? '#10b981' : colors.textMuted}]}>
-                        {paymentMethod === 'cash' && <View style={styles.radioDot} />}
-                    </View>
-                </TouchableOpacity>
-
-                {config.onlinePaymentsEnabled ? (
+                <View style={[styles.payCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                     <TouchableOpacity
-                       activeOpacity={0.9}
-                       style={[
-                            styles.payOption, 
-                            {
-                                backgroundColor: isDark ? '#18181b' : '#ffffff', 
-                                borderColor: paymentMethod === 'online' ? '#10b981' : (isDark ? '#27272a' : '#e2e8f0'),
-                                borderWidth: paymentMethod === 'online' ? 2 : 1
-                            }
-                       ]}
-                       onPress={() => setPaymentMethod('online')}
+                        activeOpacity={0.7}
+                        style={[styles.payRow, !cashAllowed && {opacity: 0.5}]}
+                        onPress={() => setPaymentMethod('cash')}
+                        disabled={!cashAllowed}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: cashAllowed && paymentMethod === 'cash', disabled: !cashAllowed }}
                     >
-                        <View style={styles.payIconBg}>
-                            <CreditCard size={20} color={isDark ? '#eab308' : '#ca8a04'} />
-                        </View>
+                        <Banknote size={22} color={colors.tint} />
                         <View style={{flex: 1}}>
-                            <Text style={[styles.payTitle, {color: colors.text}]}>Pay Online</Text>
-                            <Text style={[styles.paySub, {color: colors.textMuted}]}>UPI, cards & wallets via Razorpay</Text>
+                            <Text style={[styles.payTitle, {color: colors.text}]}>Pay at the salon</Text>
+                            <Text style={[styles.paySub, {color: cashLimitsError ? colors.statusDanger : colors.textMuted}]}>
+                              {cashLimitsError
+                                ? 'Could not check your monthly limit'
+                                : cashAllowed
+                                  ? `${cashLimits.remaining} of ${cashLimits.limit} cash bookings left this month`
+                                  : `All ${cashLimits.limit} cash bookings used this month`}
+                            </Text>
                         </View>
-                        <View style={[styles.radioCircle, {borderColor: paymentMethod === 'online' ? '#10b981' : colors.textMuted}]}>
-                            {paymentMethod === 'online' && <View style={styles.radioDot} />}
+                        <View style={[styles.radioCircle, {borderColor: cashAllowed && paymentMethod === 'cash' ? colors.tint : colors.borderSoft}]}>
+                            {cashAllowed && paymentMethod === 'cash' && <View style={[styles.radioDot, {backgroundColor: colors.tint}]} />}
                         </View>
                     </TouchableOpacity>
-                ) : (
-                    <View style={[styles.payOption, {backgroundColor: isDark ? '#18181b' : '#ffffff', borderColor: isDark ? '#27272a' : '#e2e8f0', opacity: 0.5}]}>
-                        <View style={[styles.payIconBg, {backgroundColor: isDark ? '#27272a' : '#f1f5f9'}]}>
-                            <CreditCard size={20} color={colors.textMuted} />
+
+                    <View style={[styles.payDivider, {backgroundColor: colors.border}]} />
+
+                    {config.onlinePaymentsEnabled ? (
+                        <TouchableOpacity
+                           activeOpacity={0.7}
+                           style={styles.payRow}
+                           onPress={() => setPaymentMethod('online')}
+                           accessibilityRole="radio"
+                           accessibilityState={{ checked: paymentMethod === 'online' }}
+                        >
+                            <CreditCard size={22} color={colors.tint} />
+                            <View style={{flex: 1}}>
+                                <Text style={[styles.payTitle, {color: colors.text}]}>Pay online</Text>
+                                <Text style={[styles.paySub, {color: colors.textMuted}]}>UPI, cards and wallets</Text>
+                            </View>
+                            <View style={[styles.radioCircle, {borderColor: paymentMethod === 'online' ? colors.tint : colors.borderSoft}]}>
+                                {paymentMethod === 'online' && <View style={[styles.radioDot, {backgroundColor: colors.tint}]} />}
+                            </View>
+                        </TouchableOpacity>
+                    ) : (
+                        <View style={styles.payRow}>
+                            <CreditCard size={22} color={colors.textMuted} />
+                            <Text style={[styles.payTitle, {flex: 1, color: colors.textMuted}]}>Pay online</Text>
+                            <View style={[styles.soonTag, {backgroundColor: colors.tagBackground}]}>
+                                <Text style={[styles.soonText, {color: colors.tagText}]}>Coming soon</Text>
+                            </View>
                         </View>
-                        <View style={{flex: 1}}>
-                            <Text style={[styles.payTitle, {color: colors.textMuted}]}>UPI / Online</Text>
-                            <Text style={[styles.paySub, {color: colors.textMuted}]}>Coming Soon</Text>
-                        </View>
-                    </View>
-                )}
+                    )}
+                </View>
               </>
             )}
 
-            <Text style={{color: colors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 16}}>
-                Cancel at least 2 hours before your visit to get prepaid money back as account credit. After that, or if you miss the visit, you may not get it back.
+            <Text style={[styles.policy, {color: colors.textMuted}]}>
+                {usesPrepaid
+                  ? 'Cancel at least 2 hours before your visit to get prepaid money back as account credit. After that, or if you miss the visit, you may not get it back.'
+                  : 'Plans changed? Please cancel at least 2 hours before your visit.'}
             </Text>
 
          </ScrollView>
@@ -1325,38 +1318,58 @@ export default function ShopDetailsScreen() {
       )}
 
       {selectedServices.length > 0 && (
-          <View style={[styles.footer, {backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff', borderTopColor: colors.border}]}>
-             <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'}}>
-                <View>
-                    <Text style={[styles.footerSub, {color: colors.textMuted}]}>{selectedServices.length} items</Text>
-                    <Text style={[styles.footerPrice, {color: colors.text}]}>
-                        ₹{step === 3
-                           ? amountDuePreview.toFixed(2)
-                           : config.userDiscountRate > 0
-                           ? (calculateTotal() * (1 - config.userDiscountRate / 100)).toFixed(2)
-                           : calculateTotal().toFixed(2)}
-                    </Text>
+          <View
+            style={[styles.footer, {backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom, 16) + 4}]}
+            onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
+          >
+             {step < 3 ? (
+                <View style={styles.footerRow}>
+                    <View style={{flex: 1}}>
+                        <Text style={[styles.footerPrice, {color: colors.text}]}>{money(discountedTotal)}</Text>
+                        <Text style={[styles.footerSub, {color: colors.textMuted}]} numberOfLines={1}>
+                            {selectedServices.length} {selectedServices.length === 1 ? 'service' : 'services'} · {calculateDuration()} min
+                        </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.nextBtn, {backgroundColor: colors.buttonBackground}, (step === 2 && (!selectedTime || loadingSlots)) && {opacity: 0.4}]}
+                      disabled={step === 2 && (!selectedTime || loadingSlots)}
+                      onPress={() => setStep(step + 1)}
+                      accessibilityRole="button"
+                    >
+                        <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>Continue</Text>
+                    </TouchableOpacity>
                 </View>
-
-                {step < 3 ? (
+             ) : (
+                <>
+                    <View style={[styles.footerRow, {marginBottom: 14}]}>
+                        <View style={{flex: 1}}>
+                            <Text style={[styles.footerTitle, {color: colors.text}]} numberOfLines={1}>
+                                {formatBookingDay(formatLocalDate(selectedDate))}, {selectedTime}
+                            </Text>
+                            <Text style={[styles.footerSub, {color: colors.textMuted}]} numberOfLines={1}>{serviceSummary}</Text>
+                        </View>
+                        <View style={{alignItems: 'flex-end'}}>
+                            <Text style={[styles.footerTitle, {color: colors.text}]}>{money(amountDuePreview)}</Text>
+                            <Text style={[styles.footerSub, {color: colors.textMuted}]}>
+                                {!requiresPayment ? 'Paid with credit' : paymentMethod === 'online' ? 'Pay now' : 'Pay at the salon'}
+                            </Text>
+                        </View>
+                    </View>
                     <TouchableOpacity
-                    style={[styles.nextBtn, {backgroundColor: '#f59e0b'}, (step === 2 && (!selectedTime || loadingSlots)) && {opacity: 0.5}]}
-                    disabled={step === 2 && (!selectedTime || loadingSlots)}
-                    onPress={() => setStep(step + 1)}
-                    >
-                    <Text style={styles.nextBtnText}>Continue</Text>
-                    <ChevronLeft size={16} color="#ffffff" style={{transform: [{rotate: '180deg'}]}} />
-                    </TouchableOpacity>
-                ) : (
-                    <TouchableOpacity
-                      style={[styles.nextBtn, {backgroundColor: colors.buttonBackground, opacity: isSubmitting ? 0.7 : 1}]}
+                      style={[styles.confirmBtn, {backgroundColor: colors.buttonBackground, opacity: !canPay ? 0.4 : isSubmitting ? 0.7 : 1}]}
                       onPress={handleBook}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || !canPay}
+                      activeOpacity={0.85}
+                      accessibilityRole="button"
                     >
-                        {isSubmitting ? <ActivityIndicator color={colors.buttonText}/> : <Text style={[styles.nextBtnText, { color: colors.buttonText }]}>Confirm Booking</Text>}
+                        {isSubmitting
+                          ? <ActivityIndicator color={colors.buttonText}/>
+                          : <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>
+                              {!canPay ? 'Monthly limit reached' : requiresPayment && paymentMethod === 'online' ? `Pay ${money(amountDuePreview)} and book` : 'Confirm booking'}
+                            </Text>}
                     </TouchableOpacity>
-                )}
-             </View>
+                </>
+             )}
           </View>
       )}
 
@@ -1570,22 +1583,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     gap: 12,
   },
-  payIconBg: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: 'rgba(234, 179, 8, 0.1)', // yellow with opacity
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  payTitle: {
-    fontWeight: 'bold',
-    fontSize: 15,
-    marginBottom: 2,
-  },
-  paySub: {
-    fontSize: 12,
-  },
+  payCard: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  payRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 14, minHeight: 64 },
+  payDivider: { height: StyleSheet.hairlineWidth, marginLeft: 54 },
+  payTitle: { fontWeight: '600', fontSize: 16 },
+  paySub: { fontSize: 13, marginTop: 2 },
+  soonTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  soonText: { fontSize: 12, fontWeight: '600' },
+  policy: { fontSize: 13, lineHeight: 19, marginTop: 16, paddingHorizontal: 4 },
   radioCircle: {
     width: 22,
     height: 22,
@@ -1612,11 +1617,14 @@ const styles = StyleSheet.create({
   slotChip: { width: '30%', paddingVertical: 12, borderRadius: 8, alignItems: 'center', borderWidth: 1 },
   slotText: { fontSize: 14, fontWeight: '500' },
   divider: { height: 1, marginVertical: 16 },
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: 20, paddingBottom: 40, borderTopWidth: 1 },
-  footerPrice: { fontSize: 24, fontWeight: 'bold' },
-  footerSub: { fontSize: 12, textTransform: 'uppercase' },
-  nextBtn: { paddingVertical: 14, paddingHorizontal: 24, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nextBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 16 },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 18, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0 },
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  footerPrice: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  footerTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
+  footerSub: { fontSize: 13, marginTop: 2 },
+  nextBtn: { minHeight: 50, paddingHorizontal: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  confirmBtn: { minHeight: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  nextBtnText: { fontWeight: '700', fontSize: 16 },
   toggleContainer: { flexDirection: 'row', padding: 4, borderRadius: 12, marginBottom: 24, borderWidth: 1 },
   toggleBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 8 },
   toggleText: { fontWeight: 'bold', fontSize: 14 },
