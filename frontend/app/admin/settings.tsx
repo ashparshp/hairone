@@ -33,7 +33,9 @@ import {
 import { AdminSheet } from "../../components/admin/AdminSheet";
 import { formatRupees, getErrorMessage } from "../../utils/adminDisplay";
 
-type Form = { commission: string; discount: string; cash: string };
+type Rates = { commission: string; discount: string; cash: string };
+// Missing when the server has no such setting.
+type Form = Rates & { walkIns?: boolean };
 
 const EXAMPLE = 500;
 
@@ -42,6 +44,7 @@ const toForm = (config: any): Form => ({
   discount: String(config?.userDiscountRate ?? 0),
   // The server falls back to 5 when this is empty or zero.
   cash: String(config?.maxCashBookingsPerMonth || 5),
+  walkIns: config?.chargeWalkIns,
 });
 
 const toNumber = (text: string) =>
@@ -88,7 +91,7 @@ export default function AdminSettings() {
   const changed =
     form && saved
       ? (Object.keys(form) as (keyof Form)[]).some(
-          (key) => form[key].trim() !== saved[key],
+          (key) => String(form[key]).trim() !== String(saved[key]),
         )
       : false;
   const problem = form ? getProblem(form) : "";
@@ -101,11 +104,13 @@ export default function AdminSettings() {
         adminCommissionRate: toNumber(form.commission),
         userDiscountRate: toNumber(form.discount),
         maxCashBookingsPerMonth: toNumber(form.cash),
+        chargeWalkIns: form.walkIns,
       });
       const next: Form = {
         commission: String(toNumber(form.commission)),
         discount: String(toNumber(form.discount)),
         cash: String(toNumber(form.cash)),
+        walkIns: form.walkIns,
       };
       setForm(next);
       setSaved(next);
@@ -117,7 +122,7 @@ export default function AdminSettings() {
     }
   };
 
-  const field = (key: keyof Form) => ({
+  const field = (key: keyof Rates) => ({
     value: form?.[key] || "",
     onChange: (text: string) =>
       setForm((current) => current && { ...current, [key]: text }),
@@ -147,7 +152,11 @@ export default function AdminSettings() {
                 <AdminGroup>
                   <NumberRow
                     label="Your commission"
-                    hint="Taken from each booking"
+                    hint={
+                      form.walkIns === false
+                        ? "Taken from each app booking"
+                        : "Taken from each booking"
+                    }
                     unit="%"
                     {...field("commission")}
                   />
@@ -162,6 +171,30 @@ export default function AdminSettings() {
                     hint="Per customer, monthly"
                     {...field("cash")}
                   />
+                  {form.walkIns !== undefined ? (
+                    <AdminRow
+                      title="Commission on walk-ins"
+                      subtitle={
+                        form.walkIns
+                          ? "Shops pay it on walk-ins too"
+                          : "Shops keep the full price of walk-ins"
+                      }
+                      right={
+                        <Switch
+                          value={form.walkIns}
+                          onValueChange={(walkIns) =>
+                            setForm((current) => current && { ...current, walkIns })
+                          }
+                          trackColor={{
+                            false: colors.surfaceStrong,
+                            true: colors.statusSuccess,
+                          }}
+                          thumbColor="#ffffff"
+                          accessibilityLabel="Commission on walk-ins"
+                        />
+                      }
+                    />
+                  ) : null}
                 </AdminGroup>
                 {problem ? (
                   <Text
