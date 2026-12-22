@@ -67,7 +67,7 @@ export const ShopCard: React.FC<ShopCardProps> = ({ shop, onPress, index, isFavo
               <View style={styles.locationRow}>
                 <MapPin size={12} color={colors.primary} />
                 <Text style={[styles.locationText, { color: colors.textMuted }]} numberOfLines={1}>
-                  {shop.address} • {shop.distance ? `${shop.distance.toFixed(1)} km` : 'N/A'}
+                  {shop.address}{typeof shop.distance === 'number' ? ` • ${shop.distance.toFixed(1)} km` : ''}
                 </Text>
               </View>
             </View>

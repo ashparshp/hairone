@@ -55,6 +55,7 @@ export default function HomeScreen() {
   // Filter States
   const [showFilters, setShowFilters] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [searchQuery, setSearchQuery] = useState(''); // searchText once typing pauses
   const [activeCategory, setActiveCategory] = useState('all');
   const [genderFilter, setGenderFilter] = useState('All');
   const [distanceFilter, setDistanceFilter] = useState(1); // Default 1km
@@ -81,28 +82,19 @@ export default function HomeScreen() {
     };
   });
 
-  // Focus / location / filters — not search/category (those use the debounce effect below)
   useFocusEffect(
     useCallback(() => {
       fetchShops(true);
-    }, [location, distanceFilter, genderFilter])
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [location, distanceFilter, genderFilter, activeCategory, searchQuery])
   );
-
-  // First paint: load shops immediately (location attaches when ready)
-  useEffect(() => {
-    fetchShops(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const shops = rawShops;
 
   useEffect(() => {
-      const delayDebounceFn = setTimeout(() => {
-        fetchShops(true);
-      }, 500);
-
-      return () => clearTimeout(delayDebounceFn);
-  }, [searchText, activeCategory]);
+      const timer = setTimeout(() => setSearchQuery(searchText.trim()), 500);
+      return () => clearTimeout(timer);
+  }, [searchText]);
 
   const toggleFavorite = async (shopId: string) => {
     if (!user) return;
@@ -137,8 +129,8 @@ export default function HomeScreen() {
           params.append('radius', distanceFilter.toString());
       }
 
-      if (searchText) {
-          params.append('search', searchText);
+      if (searchQuery) {
+          params.append('search', searchQuery);
       }
 
       const res = await api.get(`/shops?${params.toString()}`);

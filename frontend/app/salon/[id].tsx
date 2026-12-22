@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator , Linking } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, BackHandler, Linking } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useBooking } from '../../context/BookingContext';
 import { useToast } from '../../context/ToastContext';
@@ -105,11 +105,23 @@ export default function ShopDetailsScreen() {
     return slotDate > cutoff;
   }, [shop, selectedDate, currentTime]);
 
-  useEffect(() => {
-    if (selectedTime && !isSlotValid(selectedTime)) {
-        setSelectedTime(null);
-    }
-  }, [currentTime, selectedTime, isSlotValid]);
+  // Android back goes one step back instead of leaving the booking.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (viewingImage) {
+          setViewingImage(null);
+          return true;
+        }
+        if (step > 1) {
+          setStep(step - 1);
+          return true;
+        }
+        return false;
+      });
+      return () => sub.remove();
+    }, [step, viewingImage]),
+  );
 
   useEffect(() => {
     fetchShopDetails();
@@ -255,13 +267,20 @@ export default function ShopDetailsScreen() {
   }, [step, user, selectedDate]);
 
   useEffect(() => {
-    if (bookingType === 'earliest' && slots.length > 0) {
-        const validSlot = slots.find(isSlotValid);
-        setSelectedTime(validSlot || null);
-    } else if (bookingType === 'schedule') {
-        setSelectedTime(null);
+    // "Earliest" follows the clock. A time the customer picked stays until it has passed.
+    const next = bookingType === 'earliest'
+      ? slots.find(isSlotValid) || null
+      : selectedTime && isSlotValid(selectedTime) ? selectedTime : null;
+    if (isSubmitting) return;
+    if (next !== selectedTime) setSelectedTime(next);
+    if (step !== 3) return;
+    if (!next) {
+      setStep(2);
+      showToast("That time is no longer available. Please choose another.", "info");
+    } else if (next !== selectedTime) {
+      showToast(`The earliest time is now ${next}`, "info");
     }
-  }, [slots, bookingType, isSlotValid]);
+  }, [slots, bookingType, isSlotValid, selectedTime, step, isSubmitting, showToast]);
 
   const fetchShopDetails = async () => {
     setDetailsLoading(true);
@@ -352,10 +371,11 @@ export default function ShopDetailsScreen() {
   const amountDuePreview = Math.max(0, discountedTotal - walletCreditPreview);
   const requiresPayment = amountDuePreview > 0;
 
+  const slotsSeq = useRef(0);
   const fetchSlots = async () => {
+    const seq = ++slotsSeq.current;
     setLoadingSlots(true);
-    setSelectedTime(null); 
-    setSlots([]); 
+    setSlots([]);
     try {
         const dateStr = formatLocalDate(selectedDate);
         const duration = calculateDuration();
@@ -366,12 +386,17 @@ export default function ShopDetailsScreen() {
             date: dateStr,
             duration: duration
         });
+        if (seq !== slotsSeq.current) return;
         setSlots(res.data);
+        // Coming back from the review keeps the picked time if it is still free.
+        setSelectedTime(prev => (prev && res.data.includes(prev) ? prev : null));
     } catch (e) {
+        if (seq !== slotsSeq.current) return;
         if (__DEV__) console.log("Fetch Slots Error:", e);
+        setSelectedTime(null);
         showToast("Could not load available times", "error");
     } finally {
-        setLoadingSlots(false);
+        if (seq === slotsSeq.current) setLoadingSlots(false);
     }
   };
 
@@ -993,7 +1018,7 @@ export default function ShopDetailsScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 24}}>
                 <TouchableOpacity 
                    style={[styles.barberChip, {backgroundColor: colors.card, borderColor: colors.border}, selectedBarberId === 'any' && {backgroundColor: colors.tint, borderColor: colors.tint}]}
-                   onPress={() => setSelectedBarberId('any')}
+                   onPress={() => { setSelectedBarberId('any'); setSelectedTime(null); }}
                 >
                     <View style={[styles.avatarCircle, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}, selectedBarberId === 'any' && {backgroundColor: 'rgba(255,255,255,0.2)'}]}>
                        <Star size={16} color={selectedBarberId === 'any' ? 'black' : colors.text} fill={selectedBarberId === 'any' ? 'black' : 'transparent'}/>
@@ -1005,7 +1030,7 @@ export default function ShopDetailsScreen() {
                     <TouchableOpacity 
                         key={b._id}
                         style={[styles.barberChip, {backgroundColor: colors.card, borderColor: colors.border}, selectedBarberId === b._id && {backgroundColor: colors.tint, borderColor: colors.tint}]}
-                        onPress={() => setSelectedBarberId(b._id)}
+                        onPress={() => { setSelectedBarberId(b._id); setSelectedTime(null); }}
                     >
                          <View style={[styles.avatarCircle, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}, selectedBarberId === b._id && {backgroundColor: 'rgba(255,255,255,0.2)'}]}>
                             <User size={16} color={selectedBarberId === b._id ? 'black' : colors.text}/>
@@ -1026,7 +1051,7 @@ export default function ShopDetailsScreen() {
                         <TouchableOpacity 
                             key={days} 
                             style={[styles.dateChip, {backgroundColor: colors.card, borderColor: colors.border}, isSelected && {backgroundColor: colors.tint, borderColor: colors.tint}]}
-                            onPress={() => setSelectedDate(d)}
+                            onPress={() => { setSelectedDate(d); setSelectedTime(null); }}
                         >
                             <Text style={[styles.dayText, {color: colors.textMuted}, isSelected && {color: 'black'}]}>{d.toLocaleDateString('en-US', {weekday: 'short'})}</Text>
                             <Text style={[styles.dateText, {color: colors.text}, isSelected && {color: 'black'}]}>{d.getDate()}</Text>
@@ -1057,7 +1082,7 @@ export default function ShopDetailsScreen() {
                     </TouchableOpacity>
                     <TouchableOpacity
                         style={[styles.toggleBtn, bookingType === 'schedule' && {backgroundColor: colors.tint}]}
-                        onPress={() => setBookingType('schedule')}
+                        onPress={() => { if (bookingType !== 'schedule') { setBookingType('schedule'); setSelectedTime(null); } }}
                     >
                         <Text style={[styles.toggleText, {color: colors.textMuted}, bookingType === 'schedule' && { color: 'black' }]}>Custom Schedule</Text>
                     </TouchableOpacity>
@@ -1291,6 +1316,10 @@ export default function ShopDetailsScreen() {
               </>
             )}
 
+            <Text style={{color: colors.textMuted, fontSize: 12, lineHeight: 18, marginTop: 16}}>
+                Cancel at least 2 hours before your visit to get prepaid money back as account credit. After that, or if you miss the visit, you may not get it back.
+            </Text>
+
          </ScrollView>
          </SlideInView>
       )}
@@ -1311,8 +1340,8 @@ export default function ShopDetailsScreen() {
 
                 {step < 3 ? (
                     <TouchableOpacity
-                    style={[styles.nextBtn, {backgroundColor: '#f59e0b'}, (step === 2 && !selectedTime) && {opacity: 0.5}]}
-                    disabled={step === 2 && !selectedTime}
+                    style={[styles.nextBtn, {backgroundColor: '#f59e0b'}, (step === 2 && (!selectedTime || loadingSlots)) && {opacity: 0.5}]}
+                    disabled={step === 2 && (!selectedTime || loadingSlots)}
                     onPress={() => setStep(step + 1)}
                     >
                     <Text style={styles.nextBtnText}>Continue</Text>
