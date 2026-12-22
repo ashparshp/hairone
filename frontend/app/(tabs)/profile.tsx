@@ -10,6 +10,7 @@ import {
   ScrollView,
   Modal,
   Platform,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useRouter } from "expo-router";
@@ -63,9 +64,11 @@ export default function ProfileScreen() {
 
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteWord, setDeleteWord] = useState("");
+  // Shown inside the open window: a toast would be hidden behind it.
+  const [formError, setFormError] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
   const logoutResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const deleteResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setOwnerName(user?.name || "");
@@ -150,12 +153,10 @@ export default function ProfileScreen() {
   useEffect(() => {
     return () => {
       if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
-      if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
     };
   }, []);
 
   const askLogout = () => {
-    setConfirmDelete(false);
     setConfirmLogout(true);
     if (logoutResetTimer.current) clearTimeout(logoutResetTimer.current);
     logoutResetTimer.current = setTimeout(() => setConfirmLogout(false), 4000);
@@ -173,28 +174,27 @@ export default function ProfileScreen() {
 
   const askDeleteAccount = () => {
     setConfirmLogout(false);
+    setDeleteWord("");
+    setFormError("");
     setConfirmDelete(true);
-    if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
-    deleteResetTimer.current = setTimeout(() => setConfirmDelete(false), 4000);
   };
 
   const cancelDeleteAccount = () => {
-    setConfirmDelete(false);
-    if (deleteResetTimer.current) clearTimeout(deleteResetTimer.current);
+    if (!deletingAccount) setConfirmDelete(false);
   };
 
+  const canDelete = deleteWord.trim().toUpperCase() === "DELETE";
+
   const handleDeleteAccount = async () => {
-    if (deletingAccount) return;
+    if (deletingAccount || !canDelete) return;
     setDeletingAccount(true);
+    setFormError("");
     try {
       await api.delete("/auth/account");
       setConfirmDelete(false);
       logout();
     } catch (e: any) {
-      showToast(
-        e?.response?.data?.message || "Could not delete account",
-        "error",
-      );
+      setFormError(e?.response?.data?.message || "Could not delete account");
     } finally {
       setDeletingAccount(false);
     }
@@ -253,11 +253,15 @@ export default function ProfileScreen() {
 
   const handleUpdateProfile = async () => {
     setSavingProfile(true);
+    setFormError("");
     try {
       const formData = new FormData();
       formData.append("name", editName);
       formData.append("email", editEmail);
       formData.append("gender", editGender);
+
+      const removePhoto = !avatar && !!user?.avatar;
+      if (removePhoto) formData.append("removeAvatar", "true");
 
       if (avatar && avatar !== user?.avatar) {
         const filename = avatar.split("/").pop() || "avatar.jpg";
@@ -271,12 +275,17 @@ export default function ProfileScreen() {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      if (token) login(token, { ...user, ...res.data });
+      // The server leaves the avatar out when there is none.
+      if (token) login(token, { ...user, avatar: undefined, ...res.data });
       setEditModalVisible(false);
-      showToast("Profile Updated", "success");
-    } catch (e) {
+      if (removePhoto && res.data.avatar) {
+        showToast("Saved, but the photo could not be removed", "error");
+      } else {
+        showToast("Profile Updated", "success");
+      }
+    } catch (e: any) {
       console.log(e);
-      showToast("Failed to update profile", "error");
+      setFormError(e?.response?.data?.message || "Failed to update profile");
     } finally {
       setSavingProfile(false);
     }
@@ -382,6 +391,7 @@ export default function ProfileScreen() {
             ]}
             onPress={() => {
               setAvatar(user?.avatar || null);
+              setFormError("");
               setEditModalVisible(true);
             }}
           >
@@ -648,6 +658,7 @@ export default function ProfileScreen() {
             setEditEmail(user?.email || "");
             setEditGender(user?.gender || "male");
             setAvatar(user?.avatar || null);
+            setFormError("");
             setEditModalVisible(true);
           }}
         />
@@ -690,56 +701,12 @@ export default function ProfileScreen() {
           label="Help & Support"
           onPress={() => router.push("/support")}
         />
-        {confirmDelete ? (
-          <View style={styles.logoutConfirmRow}>
-            <TouchableOpacity
-              style={[
-                styles.logoutConfirmBtn,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  borderWidth: 1,
-                },
-              ]}
-              onPress={cancelDeleteAccount}
-              activeOpacity={0.85}
-              disabled={deletingAccount}
-            >
-              <Text style={{ color: colors.text, fontWeight: "700" }}>
-                Cancel
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.logoutConfirmBtn,
-                { backgroundColor: colors.statusDanger },
-              ]}
-              onPress={handleDeleteAccount}
-              activeOpacity={0.85}
-              disabled={deletingAccount}
-            >
-              {deletingAccount ? (
-                <ActivityIndicator color={colors.actionOnDanger} />
-              ) : (
-                <>
-                  <Trash2 size={18} color={colors.actionOnDanger} />
-                  <Text
-                    style={{ color: colors.actionOnDanger, fontWeight: "700" }}
-                  >
-                    Confirm
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <MenuItem
-            icon={Trash2}
-            label="Delete account"
-            destructive
-            onPress={askDeleteAccount}
-          />
-        )}
+        <MenuItem
+          icon={Trash2}
+          label="Delete account"
+          destructive
+          onPress={askDeleteAccount}
+        />
         {confirmLogout ? (
           <View style={styles.logoutConfirmRow}>
             <TouchableOpacity
@@ -781,6 +748,89 @@ export default function ProfileScreen() {
       <Text style={[styles.versionText, { color: colors.textMuted }]}>
         Version {Constants.expoConfig?.version ?? "—"}
       </Text>
+
+      {/* Typing the word makes a stray double tap harmless */}
+      <Modal
+        visible={confirmDelete}
+        transparent
+        animationType="fade"
+        onRequestClose={cancelDeleteAccount}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
+              Delete your account?
+            </Text>
+            <Text style={[styles.deleteText, { color: colors.textMuted }]}>
+              This is permanent. Upcoming bookings are cancelled
+              {user?.walletBalance
+                ? ` and your ₹${user.walletBalance.toFixed(2)} account credit is lost`
+                : ""}
+              .{user?.role === "owner" ? " You will no longer be able to manage your salon." : ""}
+            </Text>
+            <TextInput
+              style={[
+                styles.deleteInput,
+                { color: colors.text, borderColor: colors.border },
+              ]}
+              value={deleteWord}
+              onChangeText={setDeleteWord}
+              placeholder="Type DELETE to confirm"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              editable={!deletingAccount}
+            />
+            {formError ? (
+              <Text style={[styles.formError, { color: colors.statusDanger }]}>
+                {formError}
+              </Text>
+            ) : null}
+            <View style={styles.logoutConfirmRow}>
+              <TouchableOpacity
+                style={[
+                  styles.logoutConfirmBtn,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                  },
+                ]}
+                onPress={cancelDeleteAccount}
+                disabled={deletingAccount}
+              >
+                <Text style={{ color: colors.text, fontWeight: "700" }}>
+                  Keep account
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.logoutConfirmBtn,
+                  {
+                    backgroundColor: colors.statusDanger,
+                    opacity: canDelete ? 1 : 0.4,
+                  },
+                ]}
+                onPress={handleDeleteAccount}
+                disabled={deletingAccount || !canDelete}
+              >
+                {deletingAccount ? (
+                  <ActivityIndicator color={colors.actionOnDanger} />
+                ) : (
+                  <Text
+                    style={{ color: colors.actionOnDanger, fontWeight: "700" }}
+                  >
+                    Delete
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Edit Profile Modal */}
       <Modal visible={editModalVisible} transparent animationType="fade">
@@ -914,6 +964,11 @@ export default function ProfileScreen() {
                 ))}
               </View>
 
+              {formError ? (
+                <Text style={[styles.formError, { color: colors.statusDanger }]}>
+                  {formError}
+                </Text>
+              ) : null}
               <TouchableOpacity
                 style={[styles.saveBtn, { backgroundColor: colors.tint }]}
                 onPress={handleUpdateProfile}
@@ -1120,6 +1175,21 @@ const styles = StyleSheet.create({
     borderRadius: 15,
   },
 
+  deleteText: {
+    lineHeight: 20,
+    marginTop: 10,
+    marginBottom: 16,
+  },
+  formError: {
+    marginBottom: 12,
+    fontWeight: "600",
+  },
+  deleteInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+  },
   logoutConfirmRow: {
     flexDirection: "row",
     gap: 10,

@@ -153,7 +153,6 @@ export default function OnboardingScreen() {
                   <UserAvatar
                     uri={avatar}
                     name={name}
-                    gender={gender}
                     size={108}
                     borderWidth={2}
                     borderColor={colors.border}

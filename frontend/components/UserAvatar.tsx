@@ -5,30 +5,11 @@ import { useTheme } from "../context/ThemeContext";
 interface UserAvatarProps {
   uri?: string | null;
   name?: string;
-  seed?: string;
-  gender?: "male" | "female" | "other" | string | null;
   size?: number;
   borderRadius?: number;
   borderWidth?: number;
   borderColor?: string;
   style?: ViewStyle;
-}
-
-function getGeneratedAvatarUri(
-  seed: string,
-  size: number,
-  isDark: boolean,
-  gender?: string | null,
-) {
-  const backgroundColor = isDark ? "334155" : "e2e8f0";
-  const pixelSize = Math.max(64, Math.round(size * 3));
-
-  // lorelei is feminine-only — pick a style that matches gender
-  let collection = "notionists";
-  if (gender === "female") collection = "lorelei";
-  else if (gender === "male") collection = "adventurer";
-
-  return `https://api.dicebear.com/9.x/${collection}/png?seed=${encodeURIComponent(seed)}&size=${pixelSize}&backgroundColor=${backgroundColor}`;
 }
 
 function getInitials(name?: string) {
@@ -41,8 +22,6 @@ function getInitials(name?: string) {
 export function UserAvatar({
   uri,
   name,
-  seed,
-  gender,
   size = 40,
   borderRadius,
   borderWidth = 0,
@@ -53,17 +32,12 @@ export function UserAvatar({
   const isDark = theme === "dark";
   const radius = borderRadius ?? size / 2;
   const trimmedName = name?.trim() || "";
-  const avatarSeed = seed || trimmedName;
   const initials = getInitials(trimmedName);
-  const showGenerated = Boolean(uri || avatarSeed);
-  const generatedUri = avatarSeed
-    ? getGeneratedAvatarUri(avatarSeed, size, isDark, gender)
-    : null;
-  const [imageUri, setImageUri] = useState(uri || generatedUri);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setImageUri(uri || generatedUri);
-  }, [uri, generatedUri]);
+    setFailed(false);
+  }, [uri]);
 
   return (
     <View
@@ -80,17 +54,11 @@ export function UserAvatar({
         style,
       ]}
     >
-      {imageUri && showGenerated ? (
+      {uri && !failed ? (
         <Image
-          source={{ uri: imageUri }}
+          source={{ uri }}
           style={{ width: size, height: size, borderRadius: radius }}
-          onError={() => {
-            if (generatedUri && imageUri !== generatedUri) {
-              setImageUri(generatedUri);
-            } else {
-              setImageUri(null);
-            }
-          }}
+          onError={() => setFailed(true)}
         />
       ) : (
         <Text
