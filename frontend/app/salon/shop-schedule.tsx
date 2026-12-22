@@ -400,7 +400,7 @@ export default function ShopScheduleScreen() {
               <OwnerActionButton
                 label="Complete"
                 tone="primary"
-                icon={<Check size={14} color={colors.actionPrimaryText} />}
+                icon={<Check size={14} color={colors.buttonText} />}
                 onPress={() => confirmStatusUpdate(item._id, 'completed')}
               />
             </View>
@@ -420,9 +420,9 @@ export default function ShopScheduleScreen() {
           <TouchableOpacity
             onPress={openAddSlot}
             accessibilityLabel="Add walk-in or block time"
-            style={[styles.addButton, { backgroundColor: colors.tint }]}
+            style={[styles.addButton, { backgroundColor: colors.buttonBackground }]}
           >
-            <Plus size={18} color={colors.actionPrimaryText} />
+            <Plus size={18} color={colors.buttonText} />
           </TouchableOpacity>
         }
       />

@@ -511,8 +511,8 @@ export default function BookingsScreen() {
                 onChangeText={setReviewComment}
              />
 
-             <TouchableOpacity style={[styles.submitBtn, {backgroundColor: colors.tint, opacity: submittingReview ? 0.7 : 1}]} onPress={submitReview} disabled={submittingReview}>
-                {submittingReview ? <ActivityIndicator color="#020617" /> : <Text style={{color: '#020617', fontWeight: 'bold'}}>Submit Review</Text>}
+             <TouchableOpacity style={[styles.submitBtn, {backgroundColor: colors.buttonBackground, opacity: submittingReview ? 0.7 : 1}]} onPress={submitReview} disabled={submittingReview}>
+                {submittingReview ? <ActivityIndicator color={colors.buttonText} /> : <Text style={{color: colors.buttonText, fontWeight: 'bold'}}>Submit Review</Text>}
              </TouchableOpacity>
           </View>
        </View>

@@ -322,8 +322,8 @@ export default function ManageBarberScreen() {
         </View>
         </FadeInView>
 
-        <TouchableOpacity style={[styles.saveBtn, {backgroundColor: colors.tint}]} onPress={handleSave} disabled={loading}>
-          {loading ? <ActivityIndicator color="#0f172a" /> : <Text style={styles.saveText}>Save Changes</Text>}
+        <TouchableOpacity style={[styles.saveBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleSave} disabled={loading}>
+          {loading ? <ActivityIndicator color={colors.buttonText} /> : <Text style={[styles.saveText, {color: colors.buttonText}]}>Save Changes</Text>}
         </TouchableOpacity>
       </ScrollView>
 
@@ -376,8 +376,8 @@ export default function ManageBarberScreen() {
                       <TouchableOpacity style={[styles.modalBtn, {backgroundColor:'#334155'}]} onPress={() => setShowSpecialModal(false)}>
                           <Text style={{color:'white'}}>Cancel</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={[styles.modalBtn, {backgroundColor: colors.tint}]} onPress={addSpecialDate}>
-                          <Text style={{color:'#0f172a', fontWeight:'bold'}}>Add</Text>
+                      <TouchableOpacity style={[styles.modalBtn, {backgroundColor: colors.buttonBackground}]} onPress={addSpecialDate}>
+                          <Text style={{color: colors.buttonText, fontWeight:'bold'}}>Add</Text>
                       </TouchableOpacity>
                   </View>
               </View>
@@ -408,7 +408,7 @@ const styles = StyleSheet.create({
   specialRow: { flexDirection: 'row', justifyContent:'space-between', alignItems:'center', padding: 12, borderRadius: 8, marginBottom: 8, borderWidth: 1 },
 
   saveBtn: { padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 20 },
-  saveText: { color: '#0f172a', fontWeight: 'bold', fontSize: 16 },
+  saveText: { fontWeight: 'bold', fontSize: 16 },
 
   // Modal
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent:'center', padding: 20 },

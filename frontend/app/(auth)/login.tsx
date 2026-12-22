@@ -198,15 +198,15 @@ export default function LoginScreen() {
                 style={[
                   styles.btn,
                   {
-                    backgroundColor: colors.tint,
+                    backgroundColor: colors.buttonBackground,
                     opacity: canSubmit ? 1 : 0.4,
                   },
                 ]}
               >
                 {loading ? (
-                  <ActivityIndicator color="#ffffff" />
+                  <ActivityIndicator color={colors.buttonText} />
                 ) : (
-                  <Text style={styles.btnText}>
+                  <Text style={[styles.btnText, { color: colors.buttonText }]}>
                     {step === 1 ? "Continue" : "Verify"}
                   </Text>
                 )}
@@ -288,7 +288,6 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   btnText: {
-    color: "#ffffff",
     fontWeight: "700",
     fontSize: 17,
   },

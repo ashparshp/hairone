@@ -95,8 +95,8 @@ export default function SupportListScreen() {
             <ChevronLeft size={24} color={colors.text}/>
          </TouchableOpacity>
          <Text style={[styles.title, {color: colors.text}]}>Help & Support</Text>
-         <TouchableOpacity onPress={() => setCreateModal(true)} style={[styles.addBtn, {backgroundColor: colors.tint}]}>
-             <Plus size={20} color="#0f172a" />
+         <TouchableOpacity onPress={() => setCreateModal(true)} style={[styles.addBtn, {backgroundColor: colors.buttonBackground}]}>
+             <Plus size={20} color={colors.buttonText} />
          </TouchableOpacity>
       </View>
 
@@ -149,8 +149,8 @@ export default function SupportListScreen() {
                       <TouchableOpacity style={[styles.btn, {backgroundColor: colors.border}]} onPress={() => setCreateModal(false)}>
                           <Text style={{color: colors.text}}>Cancel</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={[styles.btn, {backgroundColor: colors.tint}]} onPress={handleCreate} disabled={submitting}>
-                          {submitting ? <ActivityIndicator color="#0f172a"/> : <Text style={{color: '#0f172a', fontWeight:'bold'}}>Submit Ticket</Text>}
+                      <TouchableOpacity style={[styles.btn, {backgroundColor: colors.buttonBackground}]} onPress={handleCreate} disabled={submitting}>
+                          {submitting ? <ActivityIndicator color={colors.buttonText}/> : <Text style={{color: colors.buttonText, fontWeight:'bold'}}>Submit Ticket</Text>}
                       </TouchableOpacity>
                   </View>
               </View>

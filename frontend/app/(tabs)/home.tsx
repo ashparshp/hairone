@@ -268,9 +268,9 @@ export default function HomeScreen() {
                 />
                 <ScalePress
                   onPress={() => setShowFilters(!showFilters)}
-                  style={[styles.filterBtn, showFilters && { backgroundColor: '#f59e0b' }]}
+                  style={[styles.filterBtn, showFilters && { backgroundColor: colors.buttonBackground }]}
                 >
-                  <Filter size={18} color={showFilters ? 'white' : (isDark ? '#94a3b8' : '#cbd5e1')} />
+                  <Filter size={18} color={showFilters ? colors.buttonText : (isDark ? '#94a3b8' : '#cbd5e1')} />
                 </ScalePress>
               </View>
             </View>
@@ -290,14 +290,14 @@ export default function HomeScreen() {
                         style={[
                           styles.chip,
                           {
-                            backgroundColor: genderFilter === g ? '#f59e0b' : (isDark ? '#334155' : '#f8fafc'),
+                            backgroundColor: genderFilter === g ? colors.buttonBackground : (isDark ? '#334155' : '#f8fafc'),
                             borderColor: isDark ? '#334155' : '#e2e8f0'
                           }
                         ]}
                       >
                         <Text style={[
                           styles.chipText,
-                          { color: genderFilter === g ? 'white' : (isDark ? '#cbd5e1' : '#64748b') }
+                          { color: genderFilter === g ? colors.buttonText : (isDark ? '#cbd5e1' : '#64748b') }
                         ]}>{g}</Text>
                       </ScalePress>
                     ))}
@@ -308,7 +308,7 @@ export default function HomeScreen() {
                 <View style={styles.filterGroup}>
                   <View style={{flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10}}>
                      <Text style={[styles.filterLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>Distance</Text>
-                     <Text style={{color: '#f59e0b', fontWeight: 'bold', fontSize: 12}}>
+                     <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 12}}>
                         {distanceFilter === 10 ? 'All' : `< ${distanceFilter} km`}
                      </Text>
                   </View>
@@ -326,9 +326,9 @@ export default function HomeScreen() {
                       step={1}
                       value={distanceFilter}
                       onValueChange={setDistanceFilter}
-                      minimumTrackTintColor="#f59e0b"
+                      minimumTrackTintColor={colors.tint}
                       maximumTrackTintColor={isDark ? "#334155" : "#e2e8f0"}
-                      thumbTintColor="#f59e0b"
+                      thumbTintColor={colors.tint}
                     />
                   </View>
                 </View>
@@ -347,7 +347,7 @@ export default function HomeScreen() {
                       styles.catChip,
                       {
                         backgroundColor: activeCategory === cat.id
-                           ? (isDark ? '#f59e0b' : '#0f172a')
+                           ? colors.buttonBackground
                            : (isDark ? '#000000ff' : '#ffffff'),
                         borderColor: isDark ? '#334155' : '#e2e8f0'
                       }
@@ -355,7 +355,7 @@ export default function HomeScreen() {
                   >
                     <Text style={[
                       styles.catText,
-                      { color: activeCategory === cat.id ? (isDark ? '#0f172a' : 'white') : (isDark ? '#94a3b8' : '#64748b') }
+                      { color: activeCategory === cat.id ? colors.buttonText : (isDark ? '#94a3b8' : '#64748b') }
                     ]}>{cat.label}</Text>
                   </ScalePress>
                 ))}
@@ -386,7 +386,7 @@ export default function HomeScreen() {
               ]}>
                  <View style={{flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10}}>
                      <Text style={[styles.filterLabel, { color: isDark ? '#94a3b8' : '#64748b', marginBottom: 0 }]}>Increase Range</Text>
-                     <Text style={{color: '#f59e0b', fontWeight: 'bold', fontSize: 12}}>
+                     <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 12}}>
                         {distanceFilter === 10 ? 'All' : `< ${distanceFilter} km`}
                      </Text>
                  </View>
@@ -404,9 +404,9 @@ export default function HomeScreen() {
                       step={1}
                       value={distanceFilter}
                       onValueChange={setDistanceFilter}
-                      minimumTrackTintColor="#f59e0b"
+                      minimumTrackTintColor={colors.tint}
                       maximumTrackTintColor={isDark ? "#334155" : "#e2e8f0"}
-                      thumbTintColor="#f59e0b"
+                      thumbTintColor={colors.tint}
                     />
                  </View>
               </View>

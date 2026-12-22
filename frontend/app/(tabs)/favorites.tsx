@@ -136,7 +136,7 @@ export default function FavoritesScreen() {
                 {loadError ? "Could not load favorites" : "No favorites yet"}
               </Text>
               <TouchableOpacity
-                style={[styles.browseBtn, { backgroundColor: colors.tint }]}
+                style={[styles.browseBtn, { backgroundColor: colors.buttonBackground }]}
                 onPress={() =>
                   loadError ? fetchFavorites() : router.push("/(tabs)/home")
                 }
@@ -145,7 +145,7 @@ export default function FavoritesScreen() {
                   loadError ? "Retry loading favorites" : "Browse salons"
                 }
               >
-                <Text style={styles.browseBtnText}>
+                <Text style={[styles.browseBtnText, { color: colors.buttonText }]}>
                   {loadError ? "Retry" : "Browse salons"}
                 </Text>
               </TouchableOpacity>
@@ -198,5 +198,5 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  browseBtnText: { fontWeight: "700", color: "#0f172a" },
+  browseBtnText: { fontWeight: "700" },
 });

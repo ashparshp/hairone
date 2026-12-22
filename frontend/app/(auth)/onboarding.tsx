@@ -161,12 +161,12 @@ export default function OnboardingScreen() {
                     style={[
                       styles.camIcon,
                       {
-                        backgroundColor: colors.tint,
+                        backgroundColor: colors.buttonBackground,
                         borderColor: colors.background,
                       },
                     ]}
                   >
-                    <Camera size={16} color="#0f172a" />
+                    <Camera size={16} color={colors.buttonText} />
                   </View>
                 </TouchableOpacity>
                 <Text style={[styles.avatarHint, { color: colors.textMuted }]}>
@@ -245,14 +245,14 @@ export default function OnboardingScreen() {
               </View>
 
               <TouchableOpacity
-                style={[styles.continueBtn, { backgroundColor: colors.tint, opacity: saving ? 0.85 : 1 }]}
+                style={[styles.continueBtn, { backgroundColor: colors.buttonBackground, opacity: saving ? 0.85 : 1 }]}
                 onPress={handleContinue}
                 disabled={saving || skipping}
               >
                 {saving ? (
-                  <ActivityIndicator color="#0f172a" />
+                  <ActivityIndicator color={colors.buttonText} />
                 ) : (
-                  <Text style={styles.continueBtnText}>Continue</Text>
+                  <Text style={[styles.continueBtnText, { color: colors.buttonText }]}>Continue</Text>
                 )}
               </TouchableOpacity>
             </FadeInView>
@@ -359,7 +359,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   continueBtnText: {
-    color: '#0f172a',
     fontSize: 16,
     fontWeight: '700',
   },

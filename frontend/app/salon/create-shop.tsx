@@ -700,16 +700,16 @@ export default function ManageServicesScreen() {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: colors.tint }]}
+                  style={[styles.saveBtn, { backgroundColor: colors.buttonBackground }]}
                   onPress={handleUpdateShop}
                   disabled={savingShop}
                 >
                   {savingShop ? (
-                    <ActivityIndicator color="#0f172a" />
+                    <ActivityIndicator color={colors.buttonText} />
                   ) : (
                     <>
-                      <Save size={18} color="#0f172a" />
-                      <Text style={styles.saveBtnText}>
+                      <Save size={18} color={colors.buttonText} />
+                      <Text style={[styles.saveBtnText, { color: colors.buttonText }]}>
                         {shop ? "Save Details" : "Create Shop"}
                       </Text>
                     </>
@@ -849,16 +849,16 @@ export default function ManageServicesScreen() {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: colors.tint }]}
+                  style={[styles.saveBtn, { backgroundColor: colors.buttonBackground }]}
                   onPress={handleUpdateShop}
                   disabled={savingShop}
                 >
                   {savingShop ? (
-                    <ActivityIndicator color="#0f172a" />
+                    <ActivityIndicator color={colors.buttonText} />
                   ) : (
                     <>
-                      <Save size={18} color="#0f172a" />
-                      <Text style={styles.saveBtnText}>Update Rules</Text>
+                      <Save size={18} color={colors.buttonText} />
+                      <Text style={[styles.saveBtnText, { color: colors.buttonText }]}>Update Rules</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -1095,14 +1095,14 @@ export default function ManageServicesScreen() {
                 </View>
 
                 <TouchableOpacity
-                  style={[styles.addBtn, { backgroundColor: colors.tint }]}
+                  style={[styles.addBtn, { backgroundColor: colors.buttonBackground }]}
                   onPress={handleAddService}
                   disabled={addingService}
                 >
                   {addingService ? (
-                    <ActivityIndicator color="#0f172a" />
+                    <ActivityIndicator color={colors.buttonText} />
                   ) : (
-                    <Text style={styles.addBtnText}>Add Service</Text>
+                    <Text style={[styles.addBtnText, { color: colors.buttonText }]}>Add Service</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -1193,7 +1193,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 16,
   },
-  saveBtnText: { color: "#0f172a", fontWeight: "bold", fontSize: 16 },
+  saveBtnText: { fontWeight: "bold", fontSize: 16 },
 
   // Scheduling Rules
   row: {
@@ -1264,5 +1264,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginTop: 8,
   },
-  addBtnText: { color: "#0f172a", fontWeight: "bold", fontSize: 16 },
+  addBtnText: { fontWeight: "bold", fontSize: 16 },
 });

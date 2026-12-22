@@ -345,9 +345,9 @@ function getActionPalette(colors: AppColors, tone: OwnerActionButtonProps["tone"
       };
     default:
       return {
-        bg: colors.tint,
-        border: colors.tint,
-        text: colors.actionPrimaryText,
+        bg: colors.buttonBackground,
+        border: colors.buttonBackground,
+        text: colors.buttonText,
       };
   }
 }

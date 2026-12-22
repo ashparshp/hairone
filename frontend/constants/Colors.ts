@@ -73,7 +73,7 @@ export const DarkColors = {
   tagText: "#a1a1aa",
   slotIconBackground: "rgba(212, 184, 122, 0.1)",
   slotText: "#fafafa",
-  buttonBackground: "#d4b87a",
+  buttonBackground: "#fafafa",
   buttonText: "#18181b",
   ratingStar: "#d4b87a",
 };

@@ -157,14 +157,14 @@ export default function DashboardScreen() {
               </View>
             ) : null}
             <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.tint }]}
+              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
               onPress={handleReapply}
             >
-              <RotateCcw size={18} color={colors.actionPrimaryText} />
+              <RotateCcw size={18} color={colors.buttonText} />
               <Text
                 style={[
                   styles.primaryCtaText,
-                  { color: colors.actionPrimaryText },
+                  { color: colors.buttonText },
                 ]}
               >
                 Request Review
@@ -188,17 +188,17 @@ export default function DashboardScreen() {
               Your shop is safe. Check your connection and try again.
             </Text>
             <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.tint }]}
+              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
               onPress={() => {
                 setLoading(true);
                 fetchShopData();
               }}
             >
-              <RotateCcw size={18} color={colors.actionPrimaryText} />
+              <RotateCcw size={18} color={colors.buttonText} />
               <Text
                 style={[
                   styles.primaryCtaText,
-                  { color: colors.actionPrimaryText },
+                  { color: colors.buttonText },
                 ]}
               >
                 Try Again
@@ -236,13 +236,13 @@ export default function DashboardScreen() {
               bookings and growing your business.
             </Text>
             <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.tint }]}
+              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
               onPress={() => router.push("/salon/create-shop" as any)}
             >
               <Text
                 style={[
                   styles.primaryCtaText,
-                  { color: colors.actionPrimaryText },
+                  { color: colors.buttonText },
                 ]}
               >
                 Create Shop

@@ -402,9 +402,9 @@ export default function ManageServicesScreen() {
                     </View>
                 </View>
 
-                <TouchableOpacity style={[styles.addBtn, {backgroundColor: colors.tint}]} onPress={handleAddOrUpdateService} disabled={addingService}>
-                    {addingService ? <ActivityIndicator color="#0f172a"/> : (
-                        <Text style={styles.addBtnText}>{editingServiceId ? 'Update Service' : 'Add Service'}</Text>
+                <TouchableOpacity style={[styles.addBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleAddOrUpdateService} disabled={addingService}>
+                    {addingService ? <ActivityIndicator color={colors.buttonText}/> : (
+                        <Text style={[styles.addBtnText, {color: colors.buttonText}]}>{editingServiceId ? 'Update Service' : 'Add Service'}</Text>
                     )}
                 </TouchableOpacity>
             </View>
@@ -526,9 +526,9 @@ export default function ManageServicesScreen() {
                    />
                 </View>
 
-                <TouchableOpacity style={[styles.addBtn, {backgroundColor: colors.tint}]} onPress={handleAddOrUpdateCombo} disabled={addingCombo}>
-                    {addingCombo ? <ActivityIndicator color="#0f172a"/> : (
-                        <Text style={styles.addBtnText}>{editingComboId ? 'Update Combo' : 'Add Combo'}</Text>
+                <TouchableOpacity style={[styles.addBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleAddOrUpdateCombo} disabled={addingCombo}>
+                    {addingCombo ? <ActivityIndicator color={colors.buttonText}/> : (
+                        <Text style={[styles.addBtnText, {color: colors.buttonText}]}>{editingComboId ? 'Update Combo' : 'Add Combo'}</Text>
                     )}
                 </TouchableOpacity>
              </View>
@@ -574,6 +574,6 @@ const styles = StyleSheet.create({
   formInput: { padding: 14, borderRadius: 12, borderWidth: 1 },
   
   addBtn: { padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  addBtnText: { color: '#0f172a', fontWeight: 'bold', fontSize: 16 },
+  addBtnText: { fontWeight: 'bold', fontSize: 16 },
   actionBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }
 });

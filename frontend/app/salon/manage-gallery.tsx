@@ -170,14 +170,14 @@ export default function ManageGalleryScreen() {
       )}
 
       <TouchableOpacity
-        style={[styles.fab, { backgroundColor: colors.tint }]}
+        style={[styles.fab, { backgroundColor: colors.buttonBackground }]}
         onPress={handleAddImage}
         disabled={uploading}
       >
         {uploading ? (
-          <ActivityIndicator color="black" />
+          <ActivityIndicator color={colors.buttonText} />
         ) : (
-          <Plus size={24} color="black" />
+          <Plus size={24} color={colors.buttonText} />
         )}
       </TouchableOpacity>
 

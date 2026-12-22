@@ -387,7 +387,7 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={[
               styles.editAvatarBtn,
-              { backgroundColor: colors.tint, borderColor: colors.background },
+              { backgroundColor: colors.buttonBackground, borderColor: colors.background },
             ]}
             onPress={() => {
               setAvatar(user?.avatar || null);
@@ -395,7 +395,7 @@ export default function ProfileScreen() {
               setEditModalVisible(true);
             }}
           >
-            <Edit2 size={12} color={theme === "dark" ? "black" : "white"} />
+            <Edit2 size={12} color={colors.buttonText} />
           </TouchableOpacity>
         </View>
         <Text style={[styles.name, { color: colors.text }]}>
@@ -970,14 +970,14 @@ export default function ProfileScreen() {
                 </Text>
               ) : null}
               <TouchableOpacity
-                style={[styles.saveBtn, { backgroundColor: colors.tint }]}
+                style={[styles.saveBtn, { backgroundColor: colors.buttonBackground }]}
                 onPress={handleUpdateProfile}
                 disabled={savingProfile}
               >
                 {savingProfile ? (
-                  <ActivityIndicator color="#0f172a" />
+                  <ActivityIndicator color={colors.buttonText} />
                 ) : (
-                  <Text style={styles.saveBtnText}>Save Changes</Text>
+                  <Text style={[styles.saveBtnText, { color: colors.buttonText }]}>Save Changes</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1150,7 +1150,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 10,
   },
-  saveBtnText: { color: "#0f172a", fontWeight: "bold", fontSize: 16 },
+  saveBtnText: { fontWeight: "bold", fontSize: 16 },
   statusCard: {
     flexDirection: "row",
     alignItems: "center",

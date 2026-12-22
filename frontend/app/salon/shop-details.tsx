@@ -217,11 +217,11 @@ export default function ShopDetailsScreen() {
 
                 {/* Manage Gallery Button */}
                 <TouchableOpacity
-                    style={[styles.galleryBtn, { backgroundColor: colors.tint, borderColor: colors.tint }]}
+                    style={[styles.galleryBtn, { backgroundColor: colors.buttonBackground, borderColor: colors.buttonBackground }]}
                     onPress={() => router.push('/salon/manage-gallery' as any)}
                 >
-                    <ImageIcon size={18} color="black" />
-                    <Text style={{ color: 'black', fontWeight: 'bold' }}>Manage Photo Gallery</Text>
+                    <ImageIcon size={18} color={colors.buttonText} />
+                    <Text style={{ color: colors.buttonText, fontWeight: 'bold' }}>Manage Photo Gallery</Text>
                 </TouchableOpacity>
 
                 {/* Shop Name Input */}
@@ -357,11 +357,11 @@ export default function ShopDetailsScreen() {
                     />
                 </View>
 
-                <TouchableOpacity style={[styles.saveBtn, {backgroundColor: colors.tint}]} onPress={handleUpdateShop} disabled={savingShop}>
-                    {savingShop ? <ActivityIndicator color="#0f172a" /> : (
+                <TouchableOpacity style={[styles.saveBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleUpdateShop} disabled={savingShop}>
+                    {savingShop ? <ActivityIndicator color={colors.buttonText} /> : (
                         <>
-                          <Save size={18} color="#0f172a" />
-                          <Text style={styles.saveBtnText}>Save Details</Text>
+                          <Save size={18} color={colors.buttonText} />
+                          <Text style={[styles.saveBtnText, {color: colors.buttonText}]}>Save Details</Text>
                         </>
                     )}
                 </TouchableOpacity>
@@ -397,7 +397,7 @@ const styles = StyleSheet.create({
   typeText: { fontSize: 12, fontWeight: '500' },
 
   saveBtn: { padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, marginTop: 16 },
-  saveBtnText: { color: '#0f172a', fontWeight: 'bold', fontSize: 16 },
+  saveBtnText: { fontWeight: 'bold', fontSize: 16 },
 
   // Image Picker
   imagePicker: { width: '100%', height: 200, borderRadius: 12, overflow: 'hidden', marginBottom: 12, borderWidth: 1 },

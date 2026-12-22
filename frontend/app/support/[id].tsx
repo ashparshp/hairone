@@ -127,8 +127,8 @@ export default function TicketDetailScreen() {
                onChangeText={setReply}
                multiline
             />
-            <TouchableOpacity style={[styles.sendBtn, {backgroundColor: colors.tint}]} onPress={handleSend} disabled={sending}>
-                {sending ? <ActivityIndicator size="small" color="#0f172a"/> : <Send size={20} color="#0f172a" />}
+            <TouchableOpacity style={[styles.sendBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleSend} disabled={sending}>
+                {sending ? <ActivityIndicator size="small" color={colors.buttonText}/> : <Send size={20} color={colors.buttonText} />}
             </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
