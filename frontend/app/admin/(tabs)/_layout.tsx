@@ -10,10 +10,10 @@ export default function AdminTabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="approvals" options={{ title: "Approvals" }} />
+      <Tabs.Screen name="approvals" options={{ title: "Requests" }} />
       <Tabs.Screen name="shops" options={{ title: "Shops" }} />
+      <Tabs.Screen name="finance" options={{ title: "Money" }} />
       <Tabs.Screen name="support" options={{ title: "Support" }} />
-      <Tabs.Screen name="menu" options={{ title: "Menu" }} />
     </Tabs>
   );
 }

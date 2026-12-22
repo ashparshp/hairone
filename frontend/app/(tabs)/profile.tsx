@@ -578,8 +578,9 @@ export default function ProfileScreen() {
                     : "Account Suspended"}
                 </Text>
                 <Text style={[styles.statusSub, { color: colors.textMuted }]}>
-                  {user.suspensionReason ||
-                    user.applicationRejectionReason ||
+                  {(user.applicationStatus === "rejected"
+                    ? user.applicationRejectionReason
+                    : user.suspensionReason) ||
                     "Please contact support for more details."}
                 </Text>
                 <TouchableOpacity

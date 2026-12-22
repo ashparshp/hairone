@@ -1,450 +1,389 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  TextInput,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
-import { AlertCircle, CheckCircle2, Percent } from "lucide-react-native";
 import {
+  useAdminFetch,
+  useLoadOnFocus,
+} from "../../components/admin/AdminData";
+import {
+  AdminButton,
+  AdminGroup,
   AdminHeader,
+  AdminInfo,
+  AdminRow,
   AdminScreen,
-  AdminSectionLabel,
+  AdminSection,
+  AdminStates,
+  webNoOutline,
 } from "../../components/admin/AdminUI";
-import { Spacing } from "../../constants/Spacing";
+import { AdminSheet } from "../../components/admin/AdminSheet";
+import { formatRupees, getErrorMessage } from "../../utils/adminDisplay";
 
-type SaveState = "idle" | "saving" | "saved" | "error";
+type Form = { commission: string; discount: string; cash: string };
 
-type PaymentsStatus = {
-  connected: boolean;
-  keyIdMasked?: string | null;
-  mode?: "live" | "test" | null;
+const EXAMPLE = 500;
+
+const toForm = (config: any): Form => ({
+  commission: String(config?.adminCommissionRate ?? 10),
+  discount: String(config?.userDiscountRate ?? 0),
+  // The server falls back to 5 when this is empty or zero.
+  cash: String(config?.maxCashBookingsPerMonth || 5),
+});
+
+const toNumber = (text: string) =>
+  /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN;
+
+const getProblem = ({ commission, discount, cash }: Form) => {
+  const rate = toNumber(commission);
+  const off = toNumber(discount);
+  const limit = toNumber(cash);
+  if (!(rate >= 0 && rate <= 100)) return "Commission must be from 0 to 100.";
+  if (!(off >= 0 && off <= 100)) return "Discount must be from 0 to 100.";
+  if (off > rate) {
+    return "The discount comes out of your commission, so it cannot be higher.";
+  }
+  if (!(Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
+    return "Pay at salon limit must be a whole number from 1 to 100.";
+  }
+  return "";
 };
-
-function SettingField({
-  label,
-  hint,
-  value,
-  onChangeText,
-  placeholder,
-  prefix,
-}: {
-  label: string;
-  hint?: string;
-  value: string;
-  onChangeText: (t: string) => void;
-  placeholder: string;
-  prefix?: React.ReactNode;
-}) {
-  const { colors } = useTheme();
-
-  return (
-    <View style={styles.field}>
-      <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
-      <View
-        style={[
-          styles.inputWrap,
-          {
-            backgroundColor: colors.surfaceSoft,
-            borderColor: colors.border,
-          },
-        ]}
-      >
-        {prefix}
-        <TextInput
-          style={[styles.input, { color: colors.text }]}
-          value={value}
-          onChangeText={onChangeText}
-          keyboardType="numeric"
-          placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
-        />
-      </View>
-      {hint ? (
-        <Text style={[styles.hint, { color: colors.textMuted }]}>{hint}</Text>
-      ) : null}
-    </View>
-  );
-}
 
 export default function AdminSettings() {
   const router = useRouter();
-  const { colors } = useTheme();
+  const { colors, theme, toggleTheme } = useTheme();
+  const { user, logout } = useAuth();
+  const { showToast } = useToast();
   const insets = useSafeAreaInsets();
+  const config = useAdminFetch<any>("/admin/config", null);
 
-  const [loading, setLoading] = useState(true);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [saveLabel, setSaveLabel] = useState("Save changes");
-  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [saved, setSaved] = useState<Form | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [askLogout, setAskLogout] = useState(false);
 
-  const [adminCommission, setAdminCommission] = useState("");
-  const [userDiscount, setUserDiscount] = useState("");
-  const [maxCashBookings, setMaxCashBookings] = useState("");
-  const [payments, setPayments] = useState<PaymentsStatus | null>(null);
+  useLoadOnFocus(config.load);
 
   useEffect(() => {
-    fetchConfig();
-    return () => {
-      if (resetTimer.current) clearTimeout(resetTimer.current);
-    };
-  }, []);
+    if (!config.data) return;
+    const next = toForm(config.data);
+    setSaved(next);
+    // Do not wipe what is being typed when the screen reloads.
+    setForm((current) => current ?? next);
+  }, [config.data]);
 
-  const flashSaveState = (state: "saved" | "error", label: string) => {
-    setSaveState(state);
-    setSaveLabel(label);
-    if (resetTimer.current) clearTimeout(resetTimer.current);
-    resetTimer.current = setTimeout(() => {
-      setSaveState("idle");
-      setSaveLabel("Save changes");
-    }, 2200);
-  };
+  const changed =
+    form && saved
+      ? (Object.keys(form) as (keyof Form)[]).some(
+          (key) => form[key].trim() !== saved[key],
+        )
+      : false;
+  const problem = form ? getProblem(form) : "";
 
-  const fetchConfig = async () => {
-    try {
-      const res = await api.get("/admin/config");
-      if (res.data) {
-        setAdminCommission(String(res.data.adminCommissionRate ?? ""));
-        setUserDiscount(String(res.data.userDiscountRate ?? ""));
-        setMaxCashBookings(String(res.data.maxCashBookingsPerMonth || 5));
-        if (res.data.payments) {
-          setPayments(res.data.payments);
-        }
-      }
-    } catch {
-      // Keep screen usable; values stay empty until retry.
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSave = async () => {
-    if (saveState === "saving") return;
-
-    const commission = parseFloat(adminCommission);
-    const discount = parseFloat(userDiscount);
-
-    if (
-      Number.isFinite(commission) &&
-      Number.isFinite(discount) &&
-      discount > commission
-    ) {
-      flashSaveState("error", "Discount can’t exceed commission");
-      return;
-    }
-
-    setSaveState("saving");
-    setSaveLabel("Saving…");
+  const save = async () => {
+    if (!form || problem) return;
+    setSaving(true);
     try {
       await api.put("/admin/config", {
-        adminCommissionRate: commission,
-        userDiscountRate: discount,
-        maxCashBookingsPerMonth: parseInt(maxCashBookings, 10),
+        adminCommissionRate: toNumber(form.commission),
+        userDiscountRate: toNumber(form.discount),
+        maxCashBookingsPerMonth: toNumber(form.cash),
       });
-      flashSaveState("saved", "Saved");
-    } catch (e: any) {
-      flashSaveState(
-        "error",
-        e.response?.data?.message || "Couldn’t save",
-      );
+      const next: Form = {
+        commission: String(toNumber(form.commission)),
+        discount: String(toNumber(form.discount)),
+        cash: String(toNumber(form.cash)),
+      };
+      setForm(next);
+      setSaved(next);
+      showToast("New bookings will use these rates");
+    } catch (e) {
+      showToast(getErrorMessage(e, "Your changes were not saved"), "error");
+    } finally {
+      setSaving(false);
     }
   };
 
-  const buttonBg =
-    saveState === "saved"
-      ? colors.statusSuccess
-      : saveState === "error"
-        ? colors.statusDanger
-        : colors.tint;
+  const field = (key: keyof Form) => ({
+    value: form?.[key] || "",
+    onChange: (text: string) =>
+      setForm((current) => current && { ...current, [key]: text }),
+  });
 
-  const buttonTextColor =
-    saveState === "saved" || saveState === "error"
-      ? colors.white
-      : colors.actionPrimaryText;
-
-  if (loading) {
-    return (
-      <AdminScreen style={styles.center}>
-        <ActivityIndicator color={colors.tint} />
-      </AdminScreen>
-    );
-  }
+  const payments = config.data?.payments;
 
   return (
-    <AdminScreen style={styles.screen}>
-      <AdminHeader
-        title="System Settings"
-        onBack={() => router.back()}
+    <AdminScreen>
+      <AdminHeader title="Settings" onBack={() => router.back()} />
+      <KeyboardAvoidingView
+        style={styles.fill}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={insets.top + 56}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <AdminStates list={config}>
+            {form ? (
+              <>
+                <View style={styles.first}>
+                  <AdminSection title="Rates" />
+                </View>
+                <AdminGroup>
+                  <NumberRow
+                    label="Your commission"
+                    hint="Taken from each booking"
+                    unit="%"
+                    {...field("commission")}
+                  />
+                  <NumberRow
+                    label="Customer discount"
+                    hint="From your commission"
+                    unit="%"
+                    {...field("discount")}
+                  />
+                  <NumberRow
+                    label="Pay at salon limit"
+                    hint="Per customer, monthly"
+                    {...field("cash")}
+                  />
+                </AdminGroup>
+                {problem ? (
+                  <Text
+                    style={[styles.note, { color: colors.statusDanger }]}
+                    accessibilityLiveRegion="polite"
+                  >
+                    {problem}
+                  </Text>
+                ) : (
+                  <RateExample form={form} />
+                )}
+              </>
+            ) : null}
+
+            <AdminSection title="Online payments" />
+            <AdminGroup>
+              <AdminRow
+                title="Razorpay"
+                subtitle={
+                  payments?.connected
+                    ? payments.keyIdMasked
+                    : "Add the Razorpay keys on the server to turn it on"
+                }
+                valueNote={
+                  !payments?.connected
+                    ? "Off"
+                    : payments.mode === "test"
+                      ? "Test mode"
+                      : "On"
+                }
+                valueNoteTone={
+                  !payments?.connected
+                    ? "danger"
+                    : payments.mode === "test"
+                      ? "warning"
+                      : "success"
+                }
+              />
+            </AdminGroup>
+          </AdminStates>
+
+          <AdminSection title="This phone" />
+          <AdminGroup>
+            <AdminRow
+              title="Dark mode"
+              right={
+                <Switch
+                  value={theme === "dark"}
+                  onValueChange={toggleTheme}
+                  trackColor={{
+                    false: colors.surfaceStrong,
+                    true: colors.statusSuccess,
+                  }}
+                  thumbColor="#ffffff"
+                  accessibilityLabel="Dark mode"
+                />
+              }
+            />
+          </AdminGroup>
+          <AdminButton
+            label="Log out"
+            kind="dangerOutline"
+            onPress={() => setAskLogout(true)}
+            style={styles.logout}
+          />
+          <Text style={[styles.account, { color: colors.textMuted }]}>
+            {[user?.name, user?.phone].filter(Boolean).join(", ")}
+          </Text>
+        </ScrollView>
+
+        {changed ? (
+          <View
+            style={[
+              styles.footer,
+              {
+                backgroundColor: colors.background,
+                borderTopColor: colors.border,
+                paddingBottom: Math.max(insets.bottom, 12),
+              },
+            ]}
+          >
+            <AdminButton
+              label="Undo"
+              kind="outline"
+              onPress={() => setForm(saved)}
+              disabled={saving}
+              style={styles.undo}
+            />
+            <AdminButton
+              label="Save changes"
+              onPress={save}
+              busy={saving}
+              disabled={Boolean(problem)}
+              style={styles.fill}
+            />
+          </View>
+        ) : null}
+      </KeyboardAvoidingView>
+
+      <AdminSheet
+        visible={askLogout}
+        title="Log out?"
+        text="You will need a new code to sign in again."
+        confirmLabel="Log out"
+        danger
+        onConfirm={() => {
+          setAskLogout(false);
+          logout();
+        }}
+        onClose={() => setAskLogout(false)}
       />
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingBottom: 100 + insets.bottom },
-        ]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <AdminSectionLabel>Rates</AdminSectionLabel>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <SettingField
-            label="Admin commission"
-            hint="Taken from the total booking price"
-            value={adminCommission}
-            onChangeText={setAdminCommission}
-            placeholder="10"
-            prefix={<Percent size={16} color={colors.textMuted} />}
-          />
-          <SettingField
-            label="User discount"
-            hint="Funded from commission — cannot exceed commission %"
-            value={userDiscount}
-            onChangeText={setUserDiscount}
-            placeholder="0"
-            prefix={<Percent size={16} color={colors.textMuted} />}
-          />
-        </View>
-
-        <AdminSectionLabel>Limits</AdminSectionLabel>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <SettingField
-            label="Max cash bookings / month"
-            hint="Per user — helps reduce no-shows"
-            value={maxCashBookings}
-            onChangeText={setMaxCashBookings}
-            placeholder="5"
-            prefix={
-              <Text style={[styles.hash, { color: colors.textMuted }]}>#</Text>
-            }
-          />
-        </View>
-
-        <AdminSectionLabel>Payments</AdminSectionLabel>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.paymentRow}>
-            <View
-              style={[
-                styles.paymentIcon,
-                {
-                  backgroundColor: payments?.connected
-                    ? colors.statusSuccessSoft
-                    : colors.statusDangerSoft,
-                },
-              ]}
-            >
-              {payments?.connected ? (
-                <CheckCircle2 size={20} color={colors.statusSuccess} />
-              ) : (
-                <AlertCircle size={20} color={colors.statusDanger} />
-              )}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.paymentTitle, { color: colors.text }]}>
-                Razorpay
-              </Text>
-              <Text
-                style={[
-                  styles.paymentStatus,
-                  {
-                    color: payments?.connected
-                      ? colors.statusSuccess
-                      : colors.statusDanger,
-                  },
-                ]}
-              >
-                {payments?.connected ? "Connected" : "Not connected"}
-              </Text>
-            </View>
-            {payments?.connected && payments.mode ? (
-              <View
-                style={[
-                  styles.modePill,
-                  { backgroundColor: colors.surfaceSoft },
-                ]}
-              >
-                <Text style={[styles.modeText, { color: colors.textMuted }]}>
-                  {payments.mode}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          {payments?.connected ? (
-            <Text style={[styles.note, { color: colors.textMuted }]}>
-              Online checkout is enabled
-              {payments.keyIdMasked ? ` · ${payments.keyIdMasked}` : ""}.
-            </Text>
-          ) : (
-            <Text style={[styles.note, { color: colors.textMuted }]}>
-              Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to the backend
-              environment, then restart the server.
-            </Text>
-          )}
-        </View>
-      </ScrollView>
-
-      <TouchableOpacity
-        style={[
-          styles.saveFab,
-          {
-            backgroundColor: buttonBg,
-            bottom: Math.max(insets.bottom, 12) + 8,
-            shadowColor: buttonBg,
-          },
-        ]}
-        onPress={handleSave}
-        disabled={saveState === "saving"}
-        activeOpacity={0.9}
-      >
-        {saveState === "saving" ? (
-          <ActivityIndicator color={buttonTextColor} />
-        ) : (
-          <View style={styles.saveInner}>
-            {saveState === "saved" ? (
-              <CheckCircle2 size={18} color={buttonTextColor} />
-            ) : null}
-            {saveState === "error" ? (
-              <AlertCircle size={18} color={buttonTextColor} />
-            ) : null}
-            <Text style={[styles.saveText, { color: buttonTextColor }]}>
-              {saveLabel}
-            </Text>
-          </View>
-        )}
-      </TouchableOpacity>
     </AdminScreen>
   );
 }
 
+function NumberRow({
+  label,
+  hint,
+  unit,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  unit?: string;
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <AdminRow
+      title={label}
+      subtitle={hint}
+      right={
+        <View
+          style={[
+            styles.inputWrap,
+            {
+              backgroundColor: colors.background,
+              borderColor: colors.borderSoft,
+            },
+          ]}
+        >
+          <TextInput
+            style={[styles.input, webNoOutline, { color: colors.text }]}
+            value={value}
+            onChangeText={onChange}
+            keyboardType="decimal-pad"
+            selectTextOnFocus
+            maxLength={5}
+            accessibilityLabel={label}
+          />
+          {unit ? (
+            <Text style={[styles.unit, { color: colors.textMuted }]}>
+              {unit}
+            </Text>
+          ) : null}
+        </View>
+      }
+    />
+  );
+}
+
+/** What the rates mean in rupees, updated while typing. */
+function RateExample({ form }: { form: Form }) {
+  const commission = (EXAMPLE * toNumber(form.commission)) / 100;
+  const discount = (EXAMPLE * toNumber(form.discount)) / 100;
+  return (
+    <>
+      <AdminSection title={`On a ${formatRupees(EXAMPLE)} booking`} />
+      <AdminGroup>
+        <AdminInfo
+          label="Customer pays"
+          value={formatRupees(EXAMPLE - discount)}
+        />
+        <AdminInfo label="Shop gets" value={formatRupees(EXAMPLE - commission)} />
+        <AdminInfo
+          label="You keep"
+          value={formatRupees(commission - discount)}
+          strong
+        />
+      </AdminGroup>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  center: {
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  scroll: {
-    paddingBottom: Spacing.xxl,
-  },
-  card: {
-    borderWidth: 1,
-    borderRadius: Spacing.round.lg,
-    padding: Spacing.lg,
-    marginBottom: Spacing.xl,
-  },
-  field: {
-    marginBottom: Spacing.lg,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-    marginBottom: Spacing.sm,
+  fill: { flex: 1 },
+  scroll: { paddingBottom: 40 },
+  first: { marginTop: -16 },
+  note: {
+    fontSize: 14,
+    lineHeight: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
   },
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
+    width: 88,
+    minHeight: 46,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: Spacing.lg,
-    minHeight: 52,
-    gap: Spacing.sm,
+    borderRadius: 12,
+    paddingHorizontal: 12,
   },
   input: {
     flex: 1,
-    fontSize: 16,
+    minWidth: 0,
+    fontSize: 17,
     fontWeight: "600",
-    paddingVertical: Spacing.md,
+    textAlign: "right",
+    paddingVertical: 8,
   },
-  hash: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  hint: {
-    fontSize: 12,
-    marginTop: 6,
-    lineHeight: 17,
-  },
-  note: {
-    fontSize: 13,
-    lineHeight: 20,
-    marginTop: Spacing.md,
-  },
-  paymentRow: {
+  unit: { fontSize: 15, marginLeft: 4 },
+  logout: { marginHorizontal: 20, marginTop: 16 },
+  account: { fontSize: 13, textAlign: "center", marginTop: 14 },
+  footer: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.md,
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    borderTopWidth: 1,
   },
-  paymentIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  paymentTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  paymentStatus: {
-    fontSize: 13,
-    fontWeight: "600",
-    marginTop: 2,
-  },
-  modePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  modeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
-  saveFab: {
-    position: "absolute",
-    left: Spacing.xl,
-    right: Spacing.xl,
-    minHeight: 54,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 6,
-    zIndex: 10,
-  },
-  saveInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  saveText: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
+  undo: { minWidth: 96 },
 });

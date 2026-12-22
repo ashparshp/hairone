@@ -1,517 +1,572 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  TextInput,
   Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { startOfMonth, startOfWeek, startOfYear, subMonths } from "date-fns";
 import { useTheme } from "../../../context/ThemeContext";
+import { useToast } from "../../../context/ToastContext";
 import api from "../../../services/api";
 import {
-  ArrowLeft,
-  Ban,
-  Calendar,
-  CheckCircle,
-  Clock,
-  DollarSign,
-  MapPin,
-  Phone,
-  ShieldCheck,
-  User,
-  Image as ImageIcon,
-} from "lucide-react-native";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import { format } from "date-fns";
-import { FadeInView } from "../../../components/AnimatedViews";
+  useAdminFetch,
+  useLoadOnFocus,
+} from "../../../components/admin/AdminData";
+import {
+  AdminButton,
+  AdminEmpty,
+  AdminGroup,
+  AdminHeader,
+  AdminInfo,
+  AdminRow,
+  AdminScreen,
+  AdminSection,
+  AdminStates,
+  CallButton,
+  type Tone,
+} from "../../../components/admin/AdminUI";
+import { AdminSheet } from "../../../components/admin/AdminSheet";
+import { RemoteImage } from "../../../components/RemoteImage";
+import {
+  formatDate,
+  formatRupees,
+  getErrorMessage,
+  plural,
+} from "../../../utils/adminDisplay";
+import {
+  formatBookingDay,
+  formatServices,
+  getPrice,
+} from "../../../utils/bookingDisplay";
+import { formatLocalDate } from "../../../utils/date";
 
-export default function AdminShopDetails() {
-  const { id } = useLocalSearchParams();
+const FIRST_ROWS = 5;
+
+const TYPES: Record<string, string> = {
+  male: "Men",
+  female: "Women",
+  unisex: "Everyone",
+};
+
+const BOOKING_STATUS: Record<string, { label: string; tone: Tone }> = {
+  upcoming: { label: "Upcoming", tone: "muted" },
+  pending: { label: "Not accepted yet", tone: "warning" },
+  "checked-in": { label: "In the chair", tone: "success" },
+  completed: { label: "Completed", tone: "muted" },
+  cancelled: { label: "Cancelled", tone: "muted" },
+  "no-show": { label: "Did not come", tone: "muted" },
+  missed: { label: "Missed", tone: "muted" },
+  blocked: { label: "Blocked time", tone: "muted" },
+};
+
+export default function AdminShop() {
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { colors } = useTheme();
+  const { showToast } = useToast();
 
-  const [loading, setLoading] = useState(true);
-  const [shop, setShop] = useState<any>(null);
-  const [owner, setOwner] = useState<any>(null);
-  const [stats, setStats] = useState<any>(null);
-  const [bookings, setBookings] = useState([]);
+  // The public shop endpoint hides suspended shops, so read the admin list.
+  const shops = useAdminFetch<any[]>("/admin/shops", []);
+  const bookings = useAdminFetch<any[]>(`/admin/shops/${id}/bookings`, []);
+  const [showAll, setShowAll] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "revenue" | "bookings"
-  >("overview");
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  // Revenue State
-  const [startDate, setStartDate] = useState(new Date());
-  const [endDate, setEndDate] = useState(new Date());
-  const [showStart, setShowStart] = useState(false);
-  const [showEnd, setShowEnd] = useState(false);
-  const [customRevenue, setCustomRevenue] = useState<number | null>(null);
+  useLoadOnFocus(shops.load, bookings.load);
 
-  useEffect(() => {
-    fetchDetails();
-  }, [id]);
+  const shop = shops.data.find((s) => s._id === id);
+  const owner = shop?.ownerId;
+  const suspended = Boolean(shop?.isDisabled);
 
-  const fetchDetails = async () => {
+  const ask = () => {
+    setReason("");
+    setError("");
+    setOpen(true);
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    setError("");
     try {
-      // 1. Basic Info (Public endpoint or Admin specific? Public is fine)
-      const shopRes = await api.get(`/shops/${id}`);
-      setShop(shopRes.data.shop);
-      // We need owner details, which are populated in shopRes or fetch separately?
-      // shopRes.data.shop.ownerId is just ID if not populated deep enough.
-      // Actually Admin `getAllShops` populates ownerId. `getShopDetails` populates barbers.
-      // Let's assume we might need to fetch user separately or trust what we have.
-      // Ideally, let's hit the revenue endpoint which we just secured.
-
-      // 2. Revenue Stats
-      const revRes = await api.get(`/shops/${id}/revenue`);
-      setStats(revRes.data);
-
-      // 3. Bookings
-      const bookRes = await api.get(`/admin/shops/${id}/bookings`);
-      setBookings(bookRes.data);
+      if (suspended) {
+        await api.post(`/admin/shops/${id}/activate`);
+        showToast(`${shop.name} is live again`);
+      } else {
+        const res = await api.post(`/admin/shops/${id}/suspend`, {
+          reason: reason.trim(),
+        });
+        const cancelled = res.data?.cancelledBookings || 0;
+        showToast(
+          cancelled
+            ? `${shop.name} suspended, ${plural(cancelled, "booking")} cancelled`
+            : `${shop.name} suspended`,
+        );
+      }
+      setOpen(false);
+      await Promise.all([shops.load(), bookings.load()]);
     } catch (e) {
-      Alert.alert("Error", "Failed to fetch shop details");
-      router.back();
+      setError(getErrorMessage(e, "That did not go through. Try again."));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const calculateCustom = async () => {
-    try {
-      const startStr = format(startDate, "yyyy-MM-dd");
-      const endStr = format(endDate, "yyyy-MM-dd");
-      const res = await api.get(`/shops/${id}/revenue`, {
-        params: { startDate: startStr, endDate: endStr },
-      });
-      setCustomRevenue(res.data.custom);
-    } catch (e) {
-      Alert.alert("Error", "Failed to calculate");
-    }
-  };
-
-  const handleSuspend = async () => {
-    // Logic for suspension could be here or passed from dashboard.
-    // For now, let's keep suspension in Dashboard to avoid duplicating the modal logic
-    // or implement a simple confirm here if needed.
-    Alert.alert("Info", "Please use the Dashboard to suspend shops.");
-  };
-
-  if (loading)
-    return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.tint} />
-      </View>
-    );
-
-  const StatCard = ({ title, amount, color }: any) => (
-    <View
-      style={[
-        styles.statCard,
-        { backgroundColor: colors.card, borderLeftColor: color },
-      ]}
-    >
-      <Text style={[styles.statTitle, { color: colors.textMuted }]}>
-        {title}
-      </Text>
-      <Text style={[styles.statAmount, { color: colors.text }]}>
-        ₹{amount?.toLocaleString()}
-      </Text>
-    </View>
-  );
+  const rows = showAll ? bookings.data : bookings.data.slice(0, FIRST_ROWS);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <ArrowLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View>
-          <Text style={[styles.shopName, { color: colors.text }]}>
-            {shop?.name}
-          </Text>
-          <Text style={[styles.shopAddress, { color: colors.textMuted }]}>
-            {shop?.address}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.statusBadge,
-            {
-              backgroundColor: shop?.isDisabled
-                ? colors.statusDanger
-                : colors.statusSuccess,
-            },
-          ]}
-        >
-          <Text style={styles.statusText}>
-            {shop?.isDisabled ? "SUSPENDED" : "ACTIVE"}
-          </Text>
-        </View>
-      </View>
-
-      {/* Tabs */}
-      <View style={[styles.tabs, { borderColor: colors.border }]}>
-        {["overview", "revenue", "bookings"].map((tab) => (
-          <TouchableOpacity
-            key={tab}
-            style={[
-              styles.tab,
-              activeTab === tab && { borderBottomColor: colors.tint },
-            ]}
-            onPress={() => setActiveTab(tab as any)}
-          >
-            <Text
-              style={[
-                styles.tabText,
-                { color: activeTab === tab ? colors.tint : colors.textMuted },
-              ]}
-            >
-              {tab.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <ScrollView contentContainerStyle={{ padding: 20 }}>
-        {/* OVERVIEW TAB */}
-        {activeTab === "overview" && (
-          <FadeInView>
-            <View style={{ gap: 20 }}>
-              <View
-                style={[
-                  styles.card,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  Owner Details
-                </Text>
-                {/* Note: In real app, we need to ensure ownerId is populated.
-                        If `getShopDetails` didn't populate it deeply, we might miss phone/email here.
-                        We can assume it's available or fetch it if needed.
-                    */}
-                <View style={styles.row}>
-                  <User size={16} color={colors.textMuted} />
-                  <Text style={{ color: colors.text }}>
-                    ID: {shop?.ownerId}
-                  </Text>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                style={[styles.actionBtn, { backgroundColor: colors.tint }]}
-                onPress={() =>
-                  router.push({
-                    pathname: "/salon/manage-gallery",
-                    params: { shopId: id },
-                  } as any)
-                }
-              >
-                <ImageIcon size={18} color={colors.actionPrimaryText} />
-                <Text
-                  style={{
-                    color: colors.actionPrimaryText,
-                    fontWeight: "bold",
-                  }}
-                >
-                  Manage Gallery
-                </Text>
-              </TouchableOpacity>
-
-              <View
-                style={[
-                  styles.card,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  Configuration
-                </Text>
-                <View style={styles.infoRow}>
-                  <Text style={{ color: colors.textMuted }}>Type</Text>
+    <AdminScreen>
+      <AdminHeader title="" onBack={() => router.back()} />
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={shops.refreshing}
+            onRefresh={() => {
+              bookings.load();
+              shops.refresh();
+            }}
+            tintColor={colors.textMuted}
+          />
+        }
+      >
+        <AdminStates list={shops}>
+          {!shop ? (
+            <AdminEmpty title="This shop no longer exists" />
+          ) : (
+            <>
+              <View style={styles.hero}>
+                <RemoteImage uri={shop.image} style={styles.image} />
+                <View style={styles.heroText}>
                   <Text
-                    style={{ color: colors.text, textTransform: "capitalize" }}
+                    style={[styles.name, { color: colors.text }]}
+                    accessibilityRole="header"
                   >
-                    {shop?.type}
+                    {shop.name}
                   </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={{ color: colors.textMuted }}>Buffer Time</Text>
-                  <Text style={{ color: colors.text }}>
-                    {shop?.bufferTime} mins
+                  <Text style={[styles.body, { color: colors.textMuted }]}>
+                    {shop.address}
                   </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={{ color: colors.textMuted }}>Auto Approve</Text>
-                  <Text style={{ color: colors.text }}>
-                    {shop?.autoApproveBookings ? "Yes" : "No"}
+                  <Text
+                    style={[
+                      styles.status,
+                      {
+                        color: suspended
+                          ? colors.statusDanger
+                          : colors.statusSuccess,
+                      },
+                    ]}
+                  >
+                    {suspended ? "Suspended" : "Live"}
+                    {shop.reviewCount ? (
+                      <Text
+                        style={[styles.rating, { color: colors.textMuted }]}
+                      >
+                        {`   Rated ${Number(shop.rating).toFixed(1)} (${shop.reviewCount})`}
+                      </Text>
+                    ) : null}
                   </Text>
                 </View>
               </View>
-            </View>
-          </FadeInView>
-        )}
 
-        {/* REVENUE TAB */}
-        {activeTab === "revenue" && (
-          <FadeInView>
-            <View style={{ gap: 16 }}>
-              <View style={styles.grid}>
-                <StatCard
-                  title="This Week"
-                  amount={stats?.weekly}
-                  color={colors.statusInfo}
+              <AdminGroup>
+                <AdminRow
+                  title={owner?.name || "Owner"}
+                  subtitle={owner?.phone || "No phone number"}
+                  note={owner?.email}
+                  right={<CallButton phone={owner?.phone} name={owner?.name} />}
                 />
-                <StatCard
-                  title="This Month"
-                  amount={stats?.monthly}
-                  color={colors.statusWarning}
-                />
-                <StatCard
-                  title="This Year"
-                  amount={stats?.yearly}
-                  color={colors.statusSuccess}
-                />
-              </View>
+              </AdminGroup>
 
-              <View
+              <Earnings shopId={id} createdAt={shop.createdAt} />
+
+              <AdminSection
+                title="Latest bookings"
+                right={
+                  bookings.data.length > FIRST_ROWS && !showAll
+                    ? `${FIRST_ROWS} of ${bookings.data.length === 50 ? "last 50" : bookings.data.length}`
+                    : undefined
+                }
+              />
+              <AdminStates list={bookings}>
+                {rows.length ? (
+                  <AdminGroup>
+                    {rows.map((b) => {
+                      const status = BOOKING_STATUS[b.status];
+                      const blocked = b.status === "blocked";
+                      return (
+                        <AdminRow
+                          key={b._id}
+                          title={
+                            blocked
+                              ? "Time blocked by shop"
+                              : b.userId?.name ||
+                                (b.type === "online"
+                                  ? "Deleted account"
+                                  : "Walk-in customer")
+                          }
+                          subtitle={formatServices(b) || b.notes}
+                          note={`${formatBookingDay(b.date)}, ${b.startTime}`}
+                          value={blocked ? undefined : formatRupees(getPrice(b))}
+                          valueNote={blocked ? undefined : status?.label || b.status}
+                          valueNoteTone={status?.tone}
+                        />
+                      );
+                    })}
+                  </AdminGroup>
+                ) : (
+                  <Text style={[styles.none, { color: colors.textMuted }]}>
+                    No bookings yet
+                  </Text>
+                )}
+                {rows.length < bookings.data.length ? (
+                  <AdminButton
+                    label="Show more"
+                    kind="outline"
+                    onPress={() => setShowAll(true)}
+                    style={styles.wide}
+                  />
+                ) : null}
+              </AdminStates>
+
+              <AdminSection title="Setup" />
+              <AdminGroup>
+                <AdminInfo label="For" value={TYPES[shop.type] || "Everyone"} />
+                <AdminInfo
+                  label="Gap between bookings"
+                  value={shop.bufferTime ? `${shop.bufferTime} min` : "None"}
+                />
+                <AdminInfo
+                  label="New bookings"
+                  value={
+                    shop.autoApproveBookings
+                      ? "Accepted automatically"
+                      : "Accepted by the shop"
+                  }
+                />
+                {shop.createdAt ? (
+                  <AdminInfo
+                    label="Joined"
+                    value={formatDate(shop.createdAt)}
+                  />
+                ) : null}
+                {suspended ? null : (
+                  <AdminRow
+                    title="Photos"
+                    subtitle={
+                      shop.gallery?.length
+                        ? plural(shop.gallery.length, "photo")
+                        : "None added"
+                    }
+                    onPress={() =>
+                      router.push({
+                        pathname: "/salon/manage-gallery",
+                        params: { shopId: id },
+                      } as any)
+                    }
+                  />
+                )}
+              </AdminGroup>
+
+              <AdminButton
+                label={suspended ? "Bring shop back" : "Suspend shop"}
+                kind={suspended ? "primary" : "dangerOutline"}
+                onPress={ask}
+                style={styles.suspend}
+              />
+            </>
+          )}
+        </AdminStates>
+      </ScrollView>
+
+      <AdminSheet
+        visible={open}
+        title={
+          suspended
+            ? `Bring ${shop?.name} back?`
+            : `Suspend ${shop?.name || "shop"}?`
+        }
+        text={
+          suspended
+            ? "Customers can find and book it again. Bookings that were cancelled stay cancelled."
+            : "Customers will not see it, and its upcoming bookings are cancelled. You can bring the shop back later, but not those bookings."
+        }
+        confirmLabel={suspended ? "Bring back" : "Suspend"}
+        danger={!suspended}
+        busy={busy}
+        disabled={!suspended && !reason.trim()}
+        error={error}
+        input={
+          suspended
+            ? undefined
+            : {
+                label: "Reason, shown to the owner",
+                value: reason,
+                onChange: setReason,
+                placeholder: "For example: repeated complaints",
+                multiline: true,
+                maxLength: 300,
+              }
+        }
+        onConfirm={submit}
+        onClose={() => setOpen(false)}
+      />
+    </AdminScreen>
+  );
+}
+
+type RangeKey = "week" | "month" | "lastMonth" | "year" | "all" | "custom";
+
+const RANGES: { key: RangeKey; label: string }[] = [
+  { key: "week", label: "This week" },
+  { key: "month", label: "This month" },
+  { key: "lastMonth", label: "Last month" },
+  { key: "year", label: "This year" },
+  { key: "all", label: "All time" },
+  { key: "custom", label: "Pick dates" },
+];
+
+const getRange = (key: RangeKey, createdAt?: string): [Date, Date] => {
+  const now = new Date();
+  const month = startOfMonth(now);
+  switch (key) {
+    case "week":
+      return [startOfWeek(now, { weekStartsOn: 1 }), now];
+    case "lastMonth":
+      return [
+        subMonths(month, 1),
+        new Date(now.getFullYear(), now.getMonth(), 0),
+      ];
+    case "year":
+      return [startOfYear(now), now];
+    case "all":
+      return [createdAt ? new Date(createdAt) : new Date(2020, 0, 1), now];
+    default:
+      return [month, now];
+  }
+};
+
+function Earnings({
+  shopId,
+  createdAt,
+}: {
+  shopId: string;
+  createdAt?: string;
+}) {
+  const { colors } = useTheme();
+  const [range, setRange] = useState<RangeKey>("month");
+  const [dates, setDates] = useState<[Date, Date]>(() => getRange("month"));
+  const [picking, setPicking] = useState<0 | 1 | null>(null);
+  const [stats, setStats] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
+  const latest = useRef(0);
+
+  const startDate = formatLocalDate(dates[0]);
+  const endDate = formatLocalDate(dates[1]);
+
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    setFailed(false);
+    setStats(null);
+    try {
+      const res = await api.get(`/shops/${shopId}/revenue`, {
+        params: { startDate, endDate },
+      });
+      if (request === latest.current) setStats(res.data);
+    } catch {
+      if (request === latest.current) setFailed(true);
+    }
+  }, [shopId, startDate, endDate]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const choose = (key: RangeKey) => {
+    setRange(key);
+    setPicking(null);
+    if (key !== "custom") setDates(getRange(key, createdAt));
+  };
+
+  const pickDate = (index: 0 | 1, date: Date) =>
+    setDates(([start, end]) => {
+      // Keep the two dates in order whichever one is moved.
+      if (index === 0) return [date, date > end ? date : end];
+      return [date < start ? date : start, date];
+    });
+
+  // Positive means the shop owes the platform.
+  const owed = stats?.pendingSettlement || 0;
+
+  return (
+    <>
+      <AdminSection title="Shop earnings" />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+      >
+        {RANGES.map(({ key, label }) => {
+          const active = key === range;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: active ? colors.buttonBackground : colors.card,
+                  borderColor: active ? colors.buttonBackground : colors.border,
+                },
+              ]}
+              onPress={() => choose(key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text
                 style={[
-                  styles.card,
-                  { backgroundColor: colors.card, borderColor: colors.border },
+                  styles.chipText,
+                  { color: active ? colors.buttonText : colors.text },
                 ]}
               >
-                <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                  Custom Calculator
-                </Text>
-
-                <View
-                  style={{ flexDirection: "row", gap: 12, marginVertical: 12 }}
-                >
-                  <TouchableOpacity
-                    onPress={() => setShowStart(true)}
-                    style={[styles.dateInput, { borderColor: colors.border }]}
-                  >
-                    <Calendar size={16} color={colors.textMuted} />
-                    <Text style={{ color: colors.text }}>
-                      {format(startDate, "dd MMM")}
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => setShowEnd(true)}
-                    style={[styles.dateInput, { borderColor: colors.border }]}
-                  >
-                    <Calendar size={16} color={colors.textMuted} />
-                    <Text style={{ color: colors.text }}>
-                      {format(endDate, "dd MMM")}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={{
-                      backgroundColor: colors.tint,
-                      padding: 10,
-                      borderRadius: 8,
-                      justifyContent: "center",
-                    }}
-                    onPress={calculateCustom}
-                  >
-                    <Text
-                      style={{
-                        fontWeight: "bold",
-                        color: colors.actionPrimaryText,
-                      }}
-                    >
-                      Go
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {(showStart || showEnd) &&
-                  (Platform.OS === "ios" || showStart) && (
-                    <DateTimePicker
-                      value={showStart ? startDate : endDate}
-                      mode="date"
-                      display="default"
-                      onChange={(e, d) => {
-                        if (showStart) {
-                          setShowStart(Platform.OS === "ios");
-                          d && setStartDate(d);
-                        } else {
-                          setShowEnd(Platform.OS === "ios");
-                          d && setEndDate(d);
-                        }
-                      }}
-                    />
-                  )}
-
-                {customRevenue !== null && (
-                  <View
-                    style={{
-                      marginTop: 12,
-                      padding: 12,
-                      backgroundColor: colors.surfaceSoft,
-                      borderRadius: 8,
-                    }}
-                  >
-                    <Text style={{ color: colors.textMuted }}>
-                      Revenue for Period
-                    </Text>
-                    <Text
-                      style={{
-                        fontSize: 24,
-                        fontWeight: "bold",
-                        color: colors.tint,
-                      }}
-                    >
-                      ₹{customRevenue.toLocaleString()}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </View>
-          </FadeInView>
-        )}
-
-        {/* BOOKINGS TAB */}
-        {activeTab === "bookings" && (
-          <FadeInView>
-            <View>
-              <Text style={{ color: colors.textMuted, marginBottom: 12 }}>
-                Recent 50 Bookings
+                {label}
               </Text>
-              {bookings.map((b: any) => (
-                <View
-                  key={b._id}
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      <AdminGroup>
+        <View style={styles.earned}>
+          {range === "custom" ? (
+            <View style={styles.dates}>
+              {([0, 1] as const).map((index) => (
+                <TouchableOpacity
+                  key={index}
                   style={[
-                    styles.bookingItem,
-                    { borderBottomColor: colors.border },
+                    styles.date,
+                    {
+                      borderColor:
+                        picking === index ? colors.text : colors.borderSoft,
+                    },
                   ]}
+                  onPress={() => setPicking(picking === index ? null : index)}
+                  accessibilityRole="button"
                 >
-                  <View>
-                    <Text style={{ color: colors.text, fontWeight: "bold" }}>
-                      {b.serviceNames?.join(", ") || "Service"}
-                    </Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                      {b.date} • {b.startTime}
-                    </Text>
-                    <Text style={{ color: colors.textMuted, fontSize: 12 }}>
-                      {b.userId?.name || "Walk-in/Guest"}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: "flex-end" }}>
-                    <Text style={{ color: colors.tint, fontWeight: "bold" }}>
-                      ₹{b.totalPrice}
-                    </Text>
-                    <Text
-                      style={{
-                        color:
-                          b.status === "completed"
-                            ? colors.statusSuccess
-                            : b.status === "cancelled"
-                              ? colors.statusDanger
-                              : colors.statusWarning,
-                        fontSize: 10,
-                        fontWeight: "bold",
-                        textTransform: "uppercase",
-                        marginTop: 4,
-                      }}
-                    >
-                      {b.status}
-                    </Text>
-                  </View>
-                </View>
+                  <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
+                    {index === 0 ? "From" : "To"}
+                  </Text>
+                  <Text style={[styles.dateText, { color: colors.text }]}>
+                    {formatDate(dates[index])}
+                  </Text>
+                </TouchableOpacity>
               ))}
             </View>
-          </FadeInView>
-        )}
-      </ScrollView>
-    </View>
+          ) : null}
+          {picking !== null ? (
+            <DateTimePicker
+              value={dates[picking]}
+              mode="date"
+              display={Platform.OS === "ios" ? "inline" : "default"}
+              maximumDate={new Date()}
+              onChange={(event, date) => {
+                const index = picking;
+                if (Platform.OS !== "ios") setPicking(null);
+                if (event.type !== "dismissed" && date) pickDate(index, date);
+              }}
+            />
+          ) : null}
+          {failed ? (
+            <TouchableOpacity
+              style={styles.failed}
+              onPress={load}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.body, { color: colors.statusDanger }]}>
+                Did not load. Tap to try again.
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <>
+              <Text
+                style={[
+                  styles.earnedValue,
+                  { color: stats ? colors.text : colors.iconInactive },
+                ]}
+              >
+                {stats ? formatRupees(stats.custom) : "₹ –"}
+              </Text>
+              <Text style={[styles.body, { color: colors.textMuted }]}>
+                After your commission
+              </Text>
+            </>
+          )}
+        </View>
+        {stats && Math.abs(owed) >= 0.01 ? (
+          <AdminInfo
+            label={
+              owed > 0 ? "Owes you, not billed yet" : "You owe, not billed yet"
+            }
+            value={formatRupees(Math.abs(owed))}
+          />
+        ) : null}
+      </AdminGroup>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 60 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  header: {
+  scroll: { paddingBottom: 48 },
+  hero: {
     flexDirection: "row",
-    alignItems: "center",
+    gap: 16,
     paddingHorizontal: 20,
-    marginBottom: 20,
-    gap: 12,
+    paddingBottom: 20,
   },
-  backBtn: { padding: 4 },
-  shopName: { fontSize: 20, fontWeight: "bold" },
-  shopAddress: { fontSize: 12 },
-  statusBadge: {
-    marginLeft: "auto",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  statusText: { color: "white", fontSize: 10, fontWeight: "bold" },
-
-  tabs: { flexDirection: "row", borderBottomWidth: 1 },
-  tab: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 14,
-    borderBottomWidth: 3,
-    borderBottomColor: "transparent",
-  },
-  tabText: { fontWeight: "bold", fontSize: 12, letterSpacing: 1 },
-
-  card: { padding: 20, borderRadius: 12, borderWidth: 1, marginBottom: 16 },
-  sectionTitle: { fontWeight: "bold", marginBottom: 12, fontSize: 16 },
-  row: { flexDirection: "row", gap: 8, alignItems: "center", marginBottom: 8 },
-  infoRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
-
-  // Stats
-  grid: { gap: 12, marginBottom: 16 },
-  statCard: { padding: 16, borderRadius: 12, borderLeftWidth: 4 },
-  statTitle: {
-    fontSize: 12,
-    textTransform: "uppercase",
-    fontWeight: "bold",
-    marginBottom: 4,
-  },
-  statAmount: { fontSize: 24, fontWeight: "bold" },
-
-  dateInput: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    padding: 10,
-    borderWidth: 1,
-    borderRadius: 8,
-    flex: 1,
-  },
-
-  actionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
+  image: { width: 84, height: 84, borderRadius: 18 },
+  heroText: { flex: 1 },
+  name: { fontSize: 22, lineHeight: 27, fontWeight: "700", letterSpacing: -0.4 },
+  body: { fontSize: 14, lineHeight: 20, marginTop: 2 },
+  status: { fontSize: 14, fontWeight: "600", marginTop: 6 },
+  rating: { fontWeight: "400" },
+  none: { fontSize: 15, paddingHorizontal: 20 },
+  wide: { marginHorizontal: 20, marginTop: 12 },
+  suspend: { marginHorizontal: 20, marginTop: 28 },
+  chips: { paddingHorizontal: 20, gap: 8, paddingBottom: 12 },
+  chip: {
+    minHeight: 40,
     justifyContent: "center",
-    gap: 8,
-    padding: 16,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  chipText: { fontSize: 14, fontWeight: "600" },
+  earned: { padding: 16 },
+  earnedValue: {
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: "700",
+    letterSpacing: -0.8,
+    fontVariant: ["tabular-nums"],
+  },
+  dates: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  date: {
+    flex: 1,
+    minHeight: 54,
+    justifyContent: "center",
+    borderWidth: 1,
     borderRadius: 12,
-    marginBottom: 16,
+    paddingHorizontal: 12,
   },
-
-  // Bookings
-  bookingItem: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-  },
+  dateLabel: { fontSize: 12 },
+  dateText: { fontSize: 15, fontWeight: "600", marginTop: 1 },
+  failed: { minHeight: 44, justifyContent: "center" },
 });

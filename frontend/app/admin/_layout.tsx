@@ -2,6 +2,7 @@ import { Stack, Redirect } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { ActivityIndicator, View } from 'react-native';
+import { AdminDataProvider } from '../../components/admin/AdminData';
 
 export default function AdminLayout() {
   const { colors } = useTheme();
@@ -21,14 +22,17 @@ export default function AdminLayout() {
   }
 
   return (
-    <Stack screenOptions={{ 
-      headerShown: false,
-      contentStyle: { backgroundColor: colors.background }
-    }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="finance" />
-      <Stack.Screen name="settings" />
-      <Stack.Screen name="shop/[id]" />
-    </Stack>
+    <AdminDataProvider>
+      <Stack screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: colors.background }
+      }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="shop/[id]" />
+        <Stack.Screen name="settlement/[id]" />
+        <Stack.Screen name="ticket/[id]" />
+      </Stack>
+    </AdminDataProvider>
   );
 }

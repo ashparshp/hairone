@@ -37,6 +37,8 @@ export type AppTabItem = {
     strokeWidth?: number;
   }>;
   routeName: string;
+  /** Small count over the icon; hidden when zero. */
+  badge?: number;
 };
 
 type AppTabBarProps = {
@@ -161,14 +163,33 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
                 pressed && { opacity: 0.7 },
               ]}
               accessibilityRole="tab"
-              accessibilityLabel={item.label}
+              accessibilityLabel={
+                item.badge ? `${item.label}, ${item.badge} waiting` : item.label
+              }
               accessibilityState={{ selected: isActive }}
             >
-              <Icon
-                size={22}
-                color={color}
-                strokeWidth={isActive ? 2.35 : 2}
-              />
+              <View>
+                <Icon
+                  size={22}
+                  color={color}
+                  strokeWidth={isActive ? 2.35 : 2}
+                />
+                {item.badge ? (
+                  <View
+                    style={[
+                      styles.badge,
+                      {
+                        backgroundColor: colors.text,
+                        borderColor: colors.card,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.badgeText, { color: colors.card }]}>
+                      {item.badge > 9 ? "9+" : item.badge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -229,6 +250,19 @@ const styles = StyleSheet.create({
     minHeight: 48,
     zIndex: 1,
   },
+  badge: {
+    position: "absolute",
+    top: -7,
+    left: 14,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    borderWidth: 2,
+    paddingHorizontal: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: { fontSize: 10, lineHeight: 13, fontWeight: "700" },
   label: {
     fontSize: 10,
     letterSpacing: 0.1,

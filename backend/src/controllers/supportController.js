@@ -56,12 +56,34 @@ exports.replyTicket = async (req, res) => {
     }
 
     ticket.messages.push({ sender, text });
+    // A new message from the customer brings a closed ticket back to the queue.
+    if (sender === 'user') ticket.status = 'open';
     ticket.updatedAt = Date.now();
     await ticket.save();
 
     res.json(ticket);
   } catch (e) {
     res.status(500).json({ message: "Failed to reply" });
+  }
+};
+
+exports.setTicketStatus = async (req, res) => {
+  const { status } = req.body;
+  if (!['open', 'closed'].includes(status)) {
+    return res.status(400).json({ message: "Status must be open or closed" });
+  }
+
+  try {
+    const ticket = await SupportTicket.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { returnDocument: 'after' },
+    ).populate('userId', 'name phone');
+    if (!ticket) return res.status(404).json({ message: "Ticket not found" });
+
+    res.json(ticket);
+  } catch (e) {
+    res.status(500).json({ message: "Failed to update ticket" });
   }
 };
 

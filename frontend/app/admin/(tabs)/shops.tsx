@@ -1,380 +1,120 @@
-import React, { useState } from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  TouchableOpacity,
-  Alert,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  TextInput,
-  ActivityIndicator,
-} from "react-native";
-import { useRouter, useFocusEffect } from "expo-router";
+import React, { useMemo, useState } from "react";
+import { FlatList, RefreshControl, StyleSheet } from "react-native";
+import { useRouter } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
-import api from "../../../services/api";
-import { Ban, PlayCircle, ShieldAlert } from "lucide-react-native";
-import { FadeInView } from "../../../components/AnimatedViews";
-import { RemoteImage } from "../../../components/RemoteImage";
 import {
-  AdminEmptyState,
-  AdminFilterTabs,
+  useAdminFetch,
+  useLoadOnFocus,
+} from "../../../components/admin/AdminData";
+import {
+  AdminEmpty,
   AdminHeader,
+  AdminListItem,
+  AdminRow,
   AdminScreen,
-  AdminSummaryRow,
+  AdminSearch,
+  AdminSegments,
+  AdminStates,
+  TAB_BAR_SPACE,
 } from "../../../components/admin/AdminUI";
-import { Spacing } from "../../../constants/Spacing";
+import { RemoteImage } from "../../../components/RemoteImage";
 
 export default function AdminShops() {
   const { colors } = useTheme();
   const router = useRouter();
-  const [shops, setShops] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<"all" | "active" | "suspended">("all");
+  const shops = useAdminFetch<any[]>("/admin/shops", []);
+  const [filter, setFilter] = useState<"all" | "live" | "suspended">("all");
+  const [search, setSearch] = useState("");
 
-  const [suspendModalVisible, setSuspendModalVisible] = useState(false);
-  const [selectedShopId, setSelectedShopId] = useState<string | null>(null);
-  const [suspendReason, setSuspendReason] = useState("");
+  useLoadOnFocus(shops.load);
 
-  useFocusEffect(
-    React.useCallback(() => {
-      fetchData();
-    }, []),
-  );
+  const suspended = shops.data.filter((shop) => shop.isDisabled).length;
 
-  const fetchData = async () => {
-    setLoading(true);
-    try {
-      const res = await api.get("/admin/shops");
-      setShops(res.data);
-    } catch (e) {
-      console.log(e);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const rows = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return shops.data.filter((shop) => {
+      if (filter === "live" && shop.isDisabled) return false;
+      if (filter === "suspended" && !shop.isDisabled) return false;
+      const text = [
+        shop.name,
+        shop.address,
+        shop.ownerId?.name,
+        shop.ownerId?.phone,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  }, [shops.data, filter, search]);
 
-  const openSuspendModal = (shopId: string) => {
-    setSelectedShopId(shopId);
-    setSuspendReason("");
-    setSuspendModalVisible(true);
-  };
-
-  const handleSuspend = async () => {
-    if (!selectedShopId || !suspendReason.trim()) return;
-    try {
-      await api.post(`/admin/shops/${selectedShopId}/suspend`, {
-        reason: suspendReason,
-      });
-      Alert.alert(
-        "Suspended",
-        "Shop has been suspended and upcoming bookings cancelled.",
-      );
-      setSuspendModalVisible(false);
-      fetchData();
-    } catch (e) {
-      Alert.alert("Error", "Failed to suspend shop");
-    }
-  };
-
-  const handleReactivate = async (shopId: string) => {
-    try {
-      await api.post(`/admin/shops/${shopId}/activate`);
-      Alert.alert("Success", "Shop reactivated successfully.");
-      fetchData();
-    } catch (e) {
-      Alert.alert("Error", "Failed to reactivate shop.");
-    }
-  };
-
-  const suspendedCount = shops.filter((shop: any) => shop.isDisabled).length;
-  const activeCount = shops.length - suspendedCount;
-
-  const filteredShops = shops.filter((shop: any) => {
-    if (filter === "active") return !shop.isDisabled;
-    if (filter === "suspended") return shop.isDisabled;
-    return true;
-  });
-
-  const renderShop = ({ item, index }: { item: any; index: number }) => (
-    <FadeInView delay={index * 40}>
-      <TouchableOpacity
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        onPress={() => router.push(`/admin/shop/${item._id}` as any)}
-        activeOpacity={0.8}
-      >
-        <View style={styles.cardMain}>
-          <RemoteImage
-            uri={item.image}
-            style={styles.thumb}
-            resizeMode="cover"
-          />
-          <View style={styles.cardBody}>
-            <View style={styles.titleRow}>
-              <Text
-                style={[styles.bizName, { color: colors.text }]}
-                numberOfLines={1}
-              >
-                {item.name}
-              </Text>
-              {item.isDisabled ? (
-                <Text
-                  style={[styles.statusTag, { color: colors.statusDanger }]}
-                >
-                  Suspended
-                </Text>
-              ) : null}
-            </View>
-            <Text
-              style={[styles.meta, { color: colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {item.address}
-            </Text>
-            <Text
-              style={[styles.meta, { color: colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {item.ownerId?.name || "Unknown"}
-              {item.ownerId?.phone ? ` · ${item.ownerId.phone}` : ""}
-            </Text>
-          </View>
-          {item.isDisabled ? (
-            <TouchableOpacity
-              style={[
-                styles.iconBtn,
-                { backgroundColor: colors.statusSuccessSoft },
-              ]}
-              onPress={() => handleReactivate(item._id)}
-            >
-              <PlayCircle size={18} color={colors.statusSuccess} />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={[
-                styles.iconBtn,
-                { backgroundColor: colors.statusDangerSoft },
-              ]}
-              onPress={() => openSuspendModal(item._id)}
-            >
-              <Ban size={18} color={colors.statusDanger} />
-            </TouchableOpacity>
-          )}
-        </View>
-      </TouchableOpacity>
-    </FadeInView>
-  );
+  const empty = search.trim()
+    ? { title: `No shop matches “${search.trim()}”` }
+    : filter === "suspended"
+      ? { title: "No suspended shops" }
+      : {
+          title: "No shops yet",
+          text: "Shops show here once an approved owner sets one up.",
+        };
 
   return (
     <AdminScreen>
-      <AdminHeader title="Shops" subtitle="Manage partner shops" />
-
-      <AdminSummaryRow
+      <AdminHeader title="Shops" />
+      <AdminSearch
+        value={search}
+        onChange={setSearch}
+        placeholder="Shop, area, owner or phone"
+      />
+      <AdminSegments
         items={[
-          { label: "Total", value: shops.length },
-          { label: "Active", value: activeCount, tone: "success" },
-          { label: "Suspended", value: suspendedCount, tone: "danger" },
+          { key: "all", label: "All", count: shops.data.length },
+          { key: "live", label: "Live", count: shops.data.length - suspended },
+          { key: "suspended", label: "Suspended", count: suspended },
         ]}
+        value={filter}
+        onChange={setFilter}
       />
-
-      <AdminFilterTabs
-        tabs={[
-          { key: "all", label: "All" },
-          { key: "active", label: "Active" },
-          { key: "suspended", label: "Suspended" },
-        ]}
-        activeKey={filter}
-        onChange={(key) => setFilter(key as typeof filter)}
-      />
-
-      {loading ? (
-        <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
-      ) : (
-        <FlatList
-          data={filteredShops}
-          renderItem={renderShop}
-          keyExtractor={(item: any) => item._id}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={<AdminEmptyState message="No shops found" />}
-        />
-      )}
-
-      <Modal
-        visible={suspendModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSuspendModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.modalOverlay}
-        >
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.modalHeader}>
-              <ShieldAlert size={22} color={colors.statusDanger} />
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
-                Suspend shop
-              </Text>
-            </View>
-            <Text style={[styles.modalSub, { color: colors.textMuted }]}>
-              Hides the shop and cancels upcoming bookings. You can reactivate
-              later.
-            </Text>
-
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.surfaceSoft,
-                  color: colors.text,
-                  borderColor: colors.border,
-                },
-              ]}
-              placeholder="Reason for suspension..."
-              placeholderTextColor={colors.textMuted}
-              multiline
-              value={suspendReason}
-              onChangeText={setSuspendReason}
+      <FlatList
+        data={shops.loading || shops.failed ? [] : rows}
+        keyExtractor={(shop) => shop._id}
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={
+          <RefreshControl
+            refreshing={shops.refreshing}
+            onRefresh={shops.refresh}
+            tintColor={colors.textMuted}
+          />
+        }
+        ListHeaderComponent={
+          <AdminStates list={shops}>
+            {rows.length ? null : <AdminEmpty {...empty} />}
+          </AdminStates>
+        }
+        renderItem={({ item, index }) => (
+          <AdminListItem index={index} count={rows.length}>
+            <AdminRow
+              title={item.name}
+              titleLines={2}
+              subtitle={item.address}
+              note={
+                item.isDisabled
+                  ? "Suspended"
+                  : item.ownerId?.name || item.ownerId?.phone
+              }
+              noteTone={item.isDisabled ? "danger" : "muted"}
+              left={<RemoteImage uri={item.image} style={styles.thumb} />}
+              onPress={() => router.push(`/admin/shop/${item._id}` as any)}
             />
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={[
-                  styles.cancelBtn,
-                  { backgroundColor: colors.surfaceStrong },
-                ]}
-                onPress={() => setSuspendModalVisible(false)}
-              >
-                <Text style={{ color: colors.text, fontWeight: "700" }}>
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.confirmSuspendBtn,
-                  { backgroundColor: colors.statusDanger },
-                ]}
-                onPress={handleSuspend}
-              >
-                <Text
-                  style={{ color: colors.actionOnDanger, fontWeight: "700" }}
-                >
-                  Suspend
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+          </AdminListItem>
+        )}
+      />
     </AdminScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  list: {
-    paddingBottom: 110,
-  },
-  card: {
-    padding: Spacing.lg,
-    borderRadius: Spacing.round.lg,
-    marginBottom: Spacing.md,
-    borderWidth: 1,
-  },
-  cardMain: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.md,
-  },
-  thumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-  },
-  cardBody: {
-    flex: 1,
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  bizName: {
-    fontWeight: "700",
-    fontSize: 16,
-    flexShrink: 1,
-  },
-  statusTag: {
-    fontSize: 10,
-    fontWeight: "800",
-    textTransform: "uppercase",
-  },
-  meta: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  iconBtn: {
-    padding: 10,
-    borderRadius: 10,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.75)",
-    justifyContent: "center",
-    padding: Spacing.xl,
-  },
-  modalContent: {
-    borderRadius: Spacing.round.xl,
-    padding: Spacing.xl,
-    borderWidth: 1,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: Spacing.md,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-  },
-  modalSub: {
-    fontSize: 13,
-    marginBottom: Spacing.lg,
-    lineHeight: 19,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: Spacing.round.md,
-    padding: Spacing.md,
-    height: 96,
-    textAlignVertical: "top",
-    marginBottom: Spacing.lg,
-  },
-  modalActions: {
-    flexDirection: "row",
-    gap: Spacing.sm,
-  },
-  cancelBtn: {
-    flex: 1,
-    padding: 14,
-    alignItems: "center",
-    borderRadius: Spacing.round.md,
-  },
-  confirmSuspendBtn: {
-    flex: 1,
-    padding: 14,
-    alignItems: "center",
-    borderRadius: Spacing.round.md,
-  },
+  scroll: { paddingBottom: TAB_BAR_SPACE },
+  thumb: { width: 52, height: 52, borderRadius: 12 },
 });

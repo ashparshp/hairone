@@ -1,259 +1,323 @@
 import React, { useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
   FlatList,
-  TouchableOpacity,
-  Alert,
-  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
+import { useToast } from "../../../context/ToastContext";
 import api from "../../../services/api";
-import { Check, X } from "lucide-react-native";
-import { FadeInView } from "../../../components/AnimatedViews";
 import {
-  AdminEmptyState,
-  AdminFilterTabs,
+  useAdminData,
+  useAdminFetch,
+  useLoadOnFocus,
+  useQueueTab,
+} from "../../../components/admin/AdminData";
+import {
+  AdminButton,
+  AdminEmpty,
   AdminHeader,
+  AdminListItem,
+  AdminRow,
   AdminScreen,
-  AdminSummaryRow,
+  AdminSegments,
+  AdminStates,
+  CallButton,
+  TAB_BAR_SPACE,
+  useToneColor,
+  type Tone,
 } from "../../../components/admin/AdminUI";
-import { Spacing } from "../../../constants/Spacing";
+import { AdminSheet } from "../../../components/admin/AdminSheet";
+import {
+  formatAgo,
+  formatDate,
+  getErrorMessage,
+} from "../../../utils/adminDisplay";
 
-export default function AdminApprovals() {
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  approved: { label: "Approved", tone: "success" },
+  rejected: { label: "Rejected", tone: "danger" },
+  suspended: { label: "Suspended", tone: "danger" },
+};
+
+const SHOP_TYPES: Record<string, string> = {
+  male: "Men's salon",
+  female: "Women's salon",
+  unisex: "Unisex salon",
+};
+
+const shopName = (item: any) =>
+  item?.businessName || item?.partnerDraft?.businessName || "Unnamed shop";
+
+export default function AdminRequests() {
   const { colors } = useTheme();
-  const [applicants, setApplicants] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"pending" | "history">("pending");
-
-  const pendingCount = applicants.filter(
-    (item: any) => item.applicationStatus === "pending",
-  ).length;
-
-  useFocusEffect(
-    React.useCallback(() => {
-      fetchData();
-    }, [activeTab]),
+  const toneColor = useToneColor();
+  const { showToast } = useToast();
+  const { requests } = useAdminData();
+  const reviewed = useAdminFetch<any[]>(
+    "/admin/applications?status=history",
+    [],
   );
+  const [tab, setTab] = useQueueTab<"waiting" | "reviewed">("waiting");
 
-  const fetchData = async () => {
-    setLoading(true);
+  const [asking, setAsking] = useState<{
+    action: "approve" | "reject";
+    item: any;
+  } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useLoadOnFocus(requests.load, reviewed.load);
+
+  const ask = (action: "approve" | "reject", item: any) => {
+    setAsking({ action, item });
+    setReason("");
+    setError("");
+    setOpen(true);
+  };
+
+  const submit = async () => {
+    if (!asking) return;
+    setBusy(true);
+    setError("");
     try {
-      const endpoint =
-        activeTab === "pending"
-          ? "/admin/applications"
-          : "/admin/applications?status=history";
-      const res = await api.get(endpoint);
-      setApplicants(res.data);
+      await api.post("/admin/process", {
+        userId: asking.item._id,
+        action: asking.action,
+        reason: reason.trim() || undefined,
+      });
+      setOpen(false);
+      showToast(
+        `${shopName(asking.item)} ${asking.action === "approve" ? "approved" : "rejected"}`,
+      );
+      await Promise.all([requests.load(), reviewed.load()]);
     } catch (e) {
-      console.log(e);
+      setError(getErrorMessage(e, "That did not go through. Try again."));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const handleProcess = async (
-    userId: string,
-    action: "approve" | "reject",
-  ) => {
-    try {
-      await api.post("/admin/process", { userId, action });
-      Alert.alert("Success", `User ${action}d successfully.`);
-      fetchData();
-    } catch (e) {
-      Alert.alert("Error", "Action failed");
-    }
-  };
-
-  const renderApplicant = ({ item, index }: { item: any; index: number }) => {
-    const isPending = item.applicationStatus === "pending";
-    const statusColor =
-      item.applicationStatus === "approved"
-        ? colors.statusSuccess
-        : item.applicationStatus === "rejected"
-          ? colors.statusDanger
-          : colors.statusWarning;
-
-    return (
-      <FadeInView delay={index * 40}>
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.cardTop}>
-            <View style={{ flex: 1, paddingRight: 8 }}>
-              <Text style={[styles.bizName, { color: colors.text }]}>
-                {item.businessName || "Untitled Shop"}
-              </Text>
-              <Text style={[styles.meta, { color: colors.textMuted }]}>
-                {item.name || "Unknown"} · {item.phone}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.badge,
-                {
-                  backgroundColor:
-                    item.applicationStatus === "approved"
-                      ? colors.statusSuccessSoft
-                      : item.applicationStatus === "rejected"
-                        ? colors.statusDangerSoft
-                        : colors.surfaceSoft,
-                },
-              ]}
-            >
-              <Text style={[styles.badgeText, { color: statusColor }]}>
-                {item.applicationStatus}
-              </Text>
-            </View>
-          </View>
-
-          {isPending && (
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={[
-                  styles.rejectBtn,
-                  {
-                    backgroundColor: colors.statusDangerSoft,
-                    borderColor: colors.statusDangerBorder,
-                  },
-                ]}
-                onPress={() => handleProcess(item._id, "reject")}
-              >
-                <X size={16} color={colors.statusDanger} />
-                <Text
-                  style={[styles.btnLabel, { color: colors.statusDanger }]}
-                >
-                  Reject
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.approveBtn, { backgroundColor: colors.tint }]}
-                onPress={() => handleProcess(item._id, "approve")}
-              >
-                <Check size={16} color={colors.actionPrimaryText} />
-                <Text
-                  style={[
-                    styles.btnLabel,
-                    { color: colors.actionPrimaryText },
-                  ]}
-                >
-                  Approve
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      </FadeInView>
-    );
-  };
+  const rejecting = asking?.action === "reject";
 
   return (
     <AdminScreen>
-      <AdminHeader title="Approvals" subtitle="Partner applications" />
-
-      <AdminSummaryRow
+      <AdminHeader title="Requests" />
+      <AdminSegments
         items={[
-          { label: "Shown", value: applicants.length },
-          {
-            label: "Pending",
-            value: pendingCount,
-            tone: "warning",
-          },
+          { key: "waiting", label: "Waiting", count: requests.data.length },
+          { key: "reviewed", label: "Reviewed" },
         ]}
+        value={tab}
+        onChange={setTab}
       />
 
-      <AdminFilterTabs
-        tabs={[
-          { key: "pending", label: `Pending` },
-          { key: "history", label: "History" },
-        ]}
-        activeKey={activeTab}
-        onChange={(key) => setActiveTab(key as "pending" | "history")}
-      />
-
-      {loading ? (
-        <ActivityIndicator color={colors.tint} style={{ marginTop: 40 }} />
+      {tab === "waiting" ? (
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={requests.refreshing}
+              onRefresh={requests.refresh}
+              tintColor={colors.textMuted}
+            />
+          }
+        >
+          <AdminStates list={requests}>
+            {requests.data.length ? (
+              requests.data.map((item) => (
+                <RequestCard
+                  key={item._id}
+                  item={item}
+                  onApprove={() => ask("approve", item)}
+                  onReject={() => ask("reject", item)}
+                />
+              ))
+            ) : (
+              <AdminEmpty
+                title="No requests waiting"
+                text="When someone asks to list their shop, it shows here."
+              />
+            )}
+          </AdminStates>
+        </ScrollView>
       ) : (
         <FlatList
-          data={applicants}
-          renderItem={renderApplicant}
-          keyExtractor={(item: any) => item._id}
-          contentContainerStyle={styles.list}
+          data={reviewed.loading || reviewed.failed ? [] : reviewed.data}
+          keyExtractor={(item) => item._id}
+          contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <AdminEmptyState message="No applications found" />
+          refreshControl={
+            <RefreshControl
+              refreshing={reviewed.refreshing}
+              onRefresh={reviewed.refresh}
+              tintColor={colors.textMuted}
+            />
           }
+          ListHeaderComponent={
+            <AdminStates list={reviewed}>
+              {reviewed.data.length ? null : (
+                <AdminEmpty title="Nothing reviewed yet" />
+              )}
+            </AdminStates>
+          }
+          renderItem={({ item, index }) => {
+            const status = STATUS[item.applicationStatus];
+            const why =
+              item.applicationStatus === "rejected"
+                ? item.applicationRejectionReason
+                : item.applicationStatus === "suspended"
+                  ? item.suspensionReason
+                  : undefined;
+            return (
+              <AdminListItem index={index} count={reviewed.data.length}>
+                <AdminRow
+                  title={shopName(item)}
+                  subtitle={[item.name, item.phone].filter(Boolean).join(", ")}
+                  note={why}
+                  right={
+                    <View style={styles.outcome}>
+                      <Text
+                        style={[
+                          styles.outcomeText,
+                          { color: toneColor(status?.tone) },
+                        ]}
+                      >
+                        {status?.label || item.applicationStatus}
+                      </Text>
+                      <Text style={[styles.date, { color: colors.textMuted }]}>
+                        {formatDate(item.applicationReviewedAt)}
+                      </Text>
+                    </View>
+                  }
+                />
+              </AdminListItem>
+            );
+          }}
         />
       )}
+
+      <AdminSheet
+        visible={open}
+        title={
+          asking
+            ? `${rejecting ? "Reject" : "Approve"} ${shopName(asking.item)}?`
+            : ""
+        }
+        text={
+          rejecting
+            ? "They can apply again later."
+            : asking?.item.myShopId
+              ? "Their shop goes back online for customers right away."
+              : "They become a shop owner and can set up their shop right away."
+        }
+        confirmLabel={rejecting ? "Reject" : "Approve"}
+        danger={rejecting}
+        busy={busy}
+        error={error}
+        input={
+          rejecting
+            ? {
+                label: "Reason, shown to them (optional)",
+                value: reason,
+                onChange: setReason,
+                placeholder: "For example: the address is missing",
+                multiline: true,
+                maxLength: 200,
+              }
+            : undefined
+        }
+        onConfirm={submit}
+        onClose={() => setOpen(false)}
+      />
     </AdminScreen>
   );
 }
 
+function RequestCard({
+  item,
+  onApprove,
+  onReject,
+}: {
+  item: any;
+  onApprove: () => void;
+  onReject: () => void;
+}) {
+  const { colors } = useTheme();
+  const type = SHOP_TYPES[item.partnerDraft?.shopType];
+  const address = item.partnerDraft?.address;
+  const sent = formatAgo(item.applicationSubmittedAt);
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
+    >
+      <View style={styles.cardTop}>
+        <View style={styles.cardText}>
+          <Text style={[styles.name, { color: colors.text }]}>
+            {shopName(item)}
+          </Text>
+          <Text style={[styles.line, { color: colors.textMuted }]}>
+            {[item.name, item.phone].filter(Boolean).join(", ")}
+          </Text>
+        </View>
+        <CallButton phone={item.phone} name={item.name} />
+      </View>
+      {address || type ? (
+        <Text style={[styles.line, styles.gap, { color: colors.text }]}>
+          {[type, address].filter(Boolean).join(", ")}
+        </Text>
+      ) : null}
+      {item.suspensionReason ? (
+        <Text
+          style={[styles.line, styles.gap, { color: colors.statusWarning }]}
+        >
+          Suspended before: {item.suspensionReason}
+        </Text>
+      ) : null}
+      {sent ? (
+        <Text style={[styles.line, styles.gap, { color: colors.textMuted }]}>
+          Sent {sent.charAt(0).toLowerCase() + sent.slice(1)}
+        </Text>
+      ) : null}
+      <View style={styles.actions}>
+        <AdminButton
+          label="Reject"
+          kind="dangerPlain"
+          onPress={onReject}
+          style={styles.action}
+        />
+        <AdminButton label="Approve" onPress={onApprove} style={styles.action} />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  list: {
-    paddingBottom: 110,
-  },
+  scroll: { paddingBottom: TAB_BAR_SPACE },
+  outcome: { alignItems: "flex-end" },
+  outcomeText: { fontSize: 14, fontWeight: "600" },
+  date: { fontSize: 13, marginTop: 2 },
   card: {
-    padding: Spacing.lg,
-    borderRadius: Spacing.round.lg,
-    marginBottom: Spacing.md,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    borderRadius: 18,
     borderWidth: 1,
+    padding: 16,
   },
-  cardTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  bizName: {
-    fontWeight: "700",
-    fontSize: 16,
-  },
-  meta: {
-    fontSize: 13,
-    marginTop: 4,
-  },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
-  actionRow: {
-    flexDirection: "row",
-    gap: Spacing.sm,
-    marginTop: Spacing.lg,
-  },
-  approveBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    borderRadius: Spacing.round.md,
-    gap: 6,
-  },
-  rejectBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 12,
-    borderRadius: Spacing.round.md,
-    gap: 6,
-    borderWidth: 1,
-  },
-  btnLabel: {
-    fontWeight: "700",
-    fontSize: 14,
-  },
+  cardTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  cardText: { flex: 1 },
+  name: { fontSize: 18, fontWeight: "700", letterSpacing: -0.2 },
+  line: { fontSize: 14, lineHeight: 20, marginTop: 2 },
+  gap: { marginTop: 8 },
+  actions: { flexDirection: "row", gap: 10, marginTop: 16 },
+  action: { flex: 1, minHeight: 46 },
 });
