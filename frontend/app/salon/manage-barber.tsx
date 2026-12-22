@@ -9,6 +9,23 @@ import api from '../../services/api';
 import { getMyShopId } from '../../utils/shop';
 import { ChevronLeft, Trash2, Calendar, Plus } from 'lucide-react-native';
 
+// A weekday follows the default hours and breaks until the owner gives it its
+// own. Both servers want every day filled in, so that happens on save and is
+// undone on load.
+const sameBreaks = (a: any[] = [], b: any[] = []) =>
+  a.length === b.length &&
+  a.every((x, i) => x.startTime === b[i].startTime && x.endTime === b[i].endTime);
+
+const withoutDefaults = (day: any, barber: any) => {
+  const sameHours = day.startHour === barber.startHour && day.endHour === barber.endHour;
+  return {
+    ...day,
+    startHour: sameHours ? '' : day.startHour,
+    endHour: sameHours ? '' : day.endHour,
+    breaks: sameBreaks(day.breaks, barber.breaks) ? [] : day.breaks || [],
+  };
+};
+
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 export default function ManageBarberScreen() {
@@ -40,9 +57,11 @@ export default function ManageBarberScreen() {
   const [fetching, setFetching] = useState(!!barberId);
 
   useEffect(() => {
+    let left = false;
     const shopId = getMyShopId(user);
     if (barberId && shopId) {
       api.get(`/shops/${shopId}`).then(res => {
+        if (left) return;
         const barber = res.data.barbers.find((b: any) => b._id === barberId);
         if (barber) {
           setName(barber.name);
@@ -54,7 +73,7 @@ export default function ManageBarberScreen() {
           if (barber.weeklySchedule && barber.weeklySchedule.length > 0) {
             const merged = DAYS.map(day => {
                 const found = barber.weeklySchedule.find((w: any) => w.day === day);
-                return found || { day, isOpen: true, startHour: '', endHour: '', breaks: [] };
+                return found ? withoutDefaults(found, barber) : { day, isOpen: true, startHour: '', endHour: '', breaks: [] };
             });
             setWeeklySchedule(merged);
           }
@@ -62,10 +81,15 @@ export default function ManageBarberScreen() {
           setSpecialHours(barber.specialHours || []);
         }
         setFetching(false);
+      }).catch(() => {
+        if (left) return;
+        showToast("Could not load this barber. Please try again.", "error");
+        router.back();
       });
     } else {
         setFetching(false);
     }
+    return () => { left = true; };
   }, [barberId, user?.myShopId]);
 
   const handleSave = async () => {
@@ -81,7 +105,8 @@ export default function ManageBarberScreen() {
       const sanitizedWeekly = weeklySchedule.map(w => ({
           ...w,
           startHour: w.startHour || startHour,
-          endHour: w.endHour || endHour
+          endHour: w.endHour || endHour,
+          breaks: w.breaks?.length ? w.breaks : breaks
       }));
 
       const payload = {
@@ -102,8 +127,8 @@ export default function ManageBarberScreen() {
         showToast("New barber added!", "success");
       }
       router.back();
-    } catch (e) {
-      showToast("Failed to save details.", "error");
+    } catch (e: any) {
+      showToast(e.response?.data?.message || "Failed to save details.", "error");
       console.log(e);
     } finally {
       setLoading(false);
@@ -229,6 +254,7 @@ export default function ManageBarberScreen() {
         <FadeInView delay={300}>
         <View style={styles.section}>
             <Text style={[styles.label, {color: colors.text}]}>Weekly Schedule</Text>
+            <Text style={[styles.subLabel, {color: colors.textMuted}]}>Leave a day empty to use the default hours.</Text>
             <View style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}>
                 {weeklySchedule.map((day, index) => (
                     <View key={day.day} style={[styles.weekRow, {borderBottomColor: theme === 'dark' ? '#1e293b' : '#e2e8f0'}]}>

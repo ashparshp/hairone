@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, RefreshControl, Modal, TextInput, Alert, KeyboardAvoidingView, ScrollView, Platform, SectionList, Linking
 } from 'react-native';
@@ -50,16 +50,22 @@ export default function ShopScheduleScreen() {
   const [showModal, setShowModal] = useState(false);
   const [blockDate, setBlockDate] = useState(() => formatLocalDate(new Date()));
   const [blockTime, setBlockTime] = useState('');
+  const [showBlockPicker, setShowBlockPicker] = useState(false);
   const [blockDuration, setBlockDuration] = useState('30');
+  const [blockPrice, setBlockPrice] = useState('');
   const [blockType, setBlockType] = useState<'walk-in'|'blocked'>('walk-in');
   const [selectedBarberId, setSelectedBarberId] = useState('');
   const [blockNotes, setBlockNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Shown inside the window: a toast would be hidden behind it.
+  const [slotError, setSlotError] = useState('');
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [checkInBookingId, setCheckInBookingId] = useState<string | null>(null);
   const [enteredPin, setEnteredPin] = useState('');
   const [pinError, setPinError] = useState('');
+  // The booking the PIN window is open for, so a late reply lands in the right place.
+  const pinFor = useRef<string | null>(null);
 
   const todayStr = formatLocalDate(new Date());
 
@@ -109,10 +115,17 @@ export default function ShopScheduleScreen() {
 
   const handleCreateBlock = async () => {
       if (!blockTime || !blockDuration) {
-          showToast("Time and Duration are required", "error");
+          setSlotError("Enter a time and a duration");
           return;
       }
+      const price = blockType === 'walk-in' ? Number(blockPrice) : 0;
+      if (blockType === 'walk-in' && (!blockPrice.trim() || !(price >= 0))) {
+          setSlotError("Enter the price of the visit");
+          return;
+      }
+      if (submitting) return;
 
+      setSlotError('');
       setSubmitting(true);
       try {
           const shopId = getMyShopId(user);
@@ -124,7 +137,7 @@ export default function ShopScheduleScreen() {
               totalDuration: parseInt(blockDuration),
               type: blockType,
               serviceNames: [blockType === 'walk-in' ? 'Walk-in Customer' : 'Blocked Slot'],
-              totalPrice: 0,
+              totalPrice: price,
               notes: blockNotes
           });
           showToast("Slot added successfully", "success");
@@ -132,8 +145,9 @@ export default function ShopScheduleScreen() {
           fetchSchedule();
           setBlockTime('');
           setBlockNotes('');
+          setBlockPrice('');
       } catch (e: any) {
-          showToast(e.response?.data?.message || "Failed to create slot", "error");
+          setSlotError(e.response?.data?.message || "Failed to create slot");
       } finally {
           setSubmitting(false);
       }
@@ -144,26 +158,26 @@ export default function ShopScheduleScreen() {
           const payload: any = { status: newStatus };
           if (pin) payload.bookingKey = pin;
 
-          await api.patch(`/bookings/${bookingId}/status`, payload);
+          const res = await api.patch(`/bookings/${bookingId}/status`, payload);
           fetchSchedule();
-          showToast(`Status updated to ${newStatus}`, "success");
+          const credit = Number(res.data?.walletCreditIssued) || 0;
+          showToast(
+              newStatus === 'cancelled' && credit > 0
+                  ? `Cancelled. ₹${credit.toFixed(2)} went back to the customer's account credit.`
+                  : `Status updated to ${newStatus}`,
+              "success",
+          );
 
-          if (newStatus === 'checked-in') {
-              setShowPinModal(false);
-              setEnteredPin('');
-              setCheckInBookingId(null);
-              setPinError('');
-          }
+          if (pinFor.current === bookingId) closePin();
       } catch (e: any) {
-          if (e.response?.status === 403 && pin) {
-              setPinError("Incorrect PIN");
-          } else {
-              showToast(e.response?.data?.message || "Failed to update status", "error");
-          }
+          const message = e.response?.data?.message || "Failed to update status";
+          // A toast would be hidden behind the PIN window.
+          if (pinFor.current === bookingId) setPinError(message);
+          else showToast(message, "error");
       }
   };
 
-  const confirmStatusUpdate = (bookingId: string, newStatus: string, pin?: string) => {
+  const confirmStatusUpdate = (bookingId: string, newStatus: string, question?: string) => {
       const destructive = ['cancelled', 'no-show', 'completed'].includes(newStatus);
       const labels: Record<string, string> = {
           upcoming: 'approve',
@@ -172,7 +186,7 @@ export default function ShopScheduleScreen() {
           completed: 'mark as completed',
       };
 
-      const run = () => handleStatusUpdate(bookingId, newStatus, pin);
+      const run = () => handleStatusUpdate(bookingId, newStatus);
       if (!destructive) {
           run();
           return;
@@ -180,7 +194,7 @@ export default function ShopScheduleScreen() {
 
       Alert.alert(
           'Confirm action',
-          `Are you sure you want to ${labels[newStatus] || newStatus} this booking?`,
+          question || `Are you sure you want to ${labels[newStatus] || newStatus} this booking?`,
           [
               { text: 'No', style: 'cancel' },
               { text: 'Yes', onPress: run },
@@ -188,12 +202,47 @@ export default function ShopScheduleScreen() {
       );
   };
 
-  const promptCheckIn = (bookingId: string) => {
-      setCheckInBookingId(bookingId);
+  const promptCheckIn = (booking: any) => {
+      // Only app bookings come with a PIN.
+      if (booking.type === 'walk-in') {
+          handleStatusUpdate(booking._id, 'checked-in');
+          return;
+      }
+      pinFor.current = booking._id;
+      setCheckInBookingId(booking._id);
       setEnteredPin('');
       setPinError('');
       setShowPinModal(true);
   };
+
+  const closePin = () => {
+      pinFor.current = null;
+      setShowPinModal(false);
+      setCheckInBookingId(null);
+      setEnteredPin('');
+      setPinError('');
+  };
+
+  const submitPin = () => {
+      if (!checkInBookingId) return;
+      if (enteredPin.length < 4) {
+          setPinError("Enter the customer's PIN");
+          return;
+      }
+      handleStatusUpdate(checkInBookingId, 'checked-in', enteredPin);
+  };
+
+  const openAddSlot = () => {
+      setBlockDate(formatLocalDate(new Date()));
+      setShowBlockPicker(false);
+      setSlotError('');
+      setShowModal(true);
+  };
+
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowStr = formatLocalDate(tomorrow);
+  const otherDate = blockDate !== todayStr && blockDate !== tomorrowStr;
 
   const groupBookingsByDate = (items: any[]) => {
       const grouped: any = {};
@@ -209,12 +258,12 @@ export default function ShopScheduleScreen() {
   };
 
   const getStatusBadge = (item: any) => {
+    if (item.status === 'cancelled') return { label: 'Cancelled', tone: 'danger' as const };
     if (item.type === 'blocked') return { label: 'Blocked', tone: 'danger' as const };
     if (item.type === 'walk-in') return { label: 'Walk-in', tone: 'warning' as const };
     if (item.status === 'checked-in') return { label: 'Checked in', tone: 'success' as const };
     if (item.status === 'completed') return { label: 'Completed', tone: 'success' as const };
     if (item.status === 'no-show') return { label: 'No show', tone: 'danger' as const };
-    if (item.status === 'cancelled') return { label: 'Cancelled', tone: 'danger' as const };
     if (item.status === 'pending') return { label: 'Pending', tone: 'warning' as const };
     if (item.status === 'upcoming') return { label: 'Confirmed', tone: 'info' as const };
     return { label: item.status, tone: 'neutral' as const };
@@ -308,13 +357,40 @@ export default function ShopScheduleScreen() {
                 label="Check in"
                 tone="success"
                 icon={<Check size={14} color={colors.white} />}
-                onPress={() => promptCheckIn(item._id)}
+                onPress={() => promptCheckIn(item)}
               />
               <OwnerActionButton
                 label="No show"
                 tone="neutral"
                 icon={<X size={14} color={colors.text} />}
                 onPress={() => confirmStatusUpdate(item._id, 'no-show')}
+              />
+            </View>
+          ) : null}
+
+          {item.status === 'upcoming' ? (
+            <TouchableOpacity
+              style={styles.cancelLink}
+              accessibilityRole="button"
+              onPress={() => confirmStatusUpdate(
+                item._id,
+                'cancelled',
+                item.type === 'walk-in'
+                  ? 'Cancel this walk-in?'
+                  : 'Cancel this booking? This cannot be undone.',
+              )}
+            >
+              <Text style={{ color: colors.statusDanger, fontWeight: '600' }}>Cancel booking</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {item.status === 'blocked' ? (
+            <View style={styles.actionsRow}>
+              <OwnerActionButton
+                label="Remove block"
+                tone="neutral"
+                icon={<X size={14} color={colors.text} />}
+                onPress={() => confirmStatusUpdate(item._id, 'cancelled', 'Open this time for bookings again?')}
               />
             </View>
           ) : null}
@@ -342,7 +418,8 @@ export default function ShopScheduleScreen() {
         onBack={() => router.back()}
         right={
           <TouchableOpacity
-            onPress={() => setShowModal(true)}
+            onPress={openAddSlot}
+            accessibilityLabel="Add walk-in or block time"
             style={[styles.addButton, { backgroundColor: colors.tint }]}
           >
             <Plus size={18} color={colors.actionPrimaryText} />
@@ -442,7 +519,7 @@ export default function ShopScheduleScreen() {
         />
       )}
 
-      <Modal visible={showPinModal} transparent animationType="fade">
+      <Modal visible={showPinModal} transparent animationType="fade" onRequestClose={closePin}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             style={{ flex: 1 }}
@@ -454,7 +531,7 @@ export default function ShopScheduleScreen() {
                         <Text style={[styles.pinError, { color: colors.statusDanger }]}>{pinError}</Text>
                     ) : (
                         <Text style={[styles.modalHint, { color: colors.textMuted }]}>
-                          Ask the customer for their 4-digit PIN.
+                          Ask the customer for the PIN on their ticket.
                         </Text>
                     )}
 
@@ -469,22 +546,22 @@ export default function ShopScheduleScreen() {
                       ]}
                       value={enteredPin}
                       onChangeText={(t) => { setEnteredPin(t); setPinError(''); }}
-                      placeholder="0000"
+                      placeholder="PIN"
                       placeholderTextColor={colors.textMuted}
                       keyboardType="number-pad"
-                      maxLength={4}
+                      maxLength={6}
                     />
 
                     <View style={styles.modalActions}>
                         <OwnerActionButton
                           label="Cancel"
                           tone="neutral"
-                          onPress={() => setShowPinModal(false)}
+                          onPress={closePin}
                         />
                         <OwnerActionButton
                           label="Verify"
                           tone="primary"
-                          onPress={() => checkInBookingId && handleStatusUpdate(checkInBookingId, 'checked-in', enteredPin)}
+                          onPress={submitPin}
                         />
                     </View>
                 </View>
@@ -492,7 +569,7 @@ export default function ShopScheduleScreen() {
           </KeyboardAvoidingView>
       </Modal>
 
-      <Modal visible={showModal} transparent animationType="slide">
+      <Modal visible={showModal} transparent animationType="slide" onRequestClose={() => setShowModal(false)}>
           <View style={styles.modalBg}>
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                   <View style={styles.modalHeader}>
@@ -519,6 +596,42 @@ export default function ShopScheduleScreen() {
                       </TouchableOpacity>
                   </View>
 
+                  <Text style={[styles.label, { color: colors.textMuted }]}>Date</Text>
+                  <View style={styles.chipRow}>
+                      {[
+                        { label: 'Today', active: blockDate === todayStr, onPress: () => setBlockDate(todayStr) },
+                        { label: 'Tomorrow', active: blockDate === tomorrowStr, onPress: () => setBlockDate(tomorrowStr) },
+                        { label: otherDate ? blockDate : 'Other date', active: otherDate, onPress: () => setShowBlockPicker(true) },
+                      ].map((chip, i) => (
+                          <TouchableOpacity
+                            key={i}
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: chip.active ? colors.tint : colors.surfaceSoft,
+                                borderColor: chip.active ? colors.tint : colors.border,
+                              },
+                            ]}
+                            onPress={chip.onPress}
+                          >
+                              <Text style={{ color: chip.active ? colors.actionPrimaryText : colors.textMuted, fontWeight: '600' }}>
+                                {chip.label}
+                              </Text>
+                          </TouchableOpacity>
+                      ))}
+                  </View>
+                  {showBlockPicker ? (
+                    <DateTimePicker
+                      value={new Date(`${blockDate}T12:00:00`)}
+                      mode="date"
+                      display="default"
+                      onChange={(event, picked) => {
+                          setShowBlockPicker(Platform.OS === 'ios');
+                          if (event.type !== 'dismissed' && picked) setBlockDate(formatLocalDate(picked));
+                      }}
+                    />
+                  ) : null}
+
                   <View style={styles.formRow}>
                       <View style={styles.formField}>
                          <Text style={[styles.label, { color: colors.textMuted }]}>Time (HH:mm)</Text>
@@ -540,6 +653,20 @@ export default function ShopScheduleScreen() {
                          />
                       </View>
                   </View>
+
+                  {blockType === 'walk-in' ? (
+                    <>
+                      <Text style={[styles.label, { color: colors.textMuted }]}>Price (₹)</Text>
+                      <TextInput
+                        style={[styles.input, { backgroundColor: colors.surfaceSoft, color: colors.text, borderColor: colors.border }]}
+                        value={blockPrice}
+                        onChangeText={setBlockPrice}
+                        placeholder="250"
+                        placeholderTextColor={colors.textMuted}
+                        keyboardType="decimal-pad"
+                      />
+                    </>
+                  ) : null}
 
                   <Text style={[styles.label, { color: colors.textMuted }]}>Assign barber</Text>
                   <View style={styles.chipRow}>
@@ -571,10 +698,14 @@ export default function ShopScheduleScreen() {
                     placeholderTextColor={colors.textMuted}
                   />
 
+                  {slotError ? (
+                    <Text style={[styles.slotError, { color: colors.statusDanger }]}>{slotError}</Text>
+                  ) : null}
+
                   <View style={[styles.modalActions, { marginTop: 20 }]}>
                       <OwnerActionButton label="Cancel" tone="neutral" onPress={() => setShowModal(false)} />
                       <OwnerActionButton
-                        label="Create"
+                        label={submitting ? 'Saving…' : 'Create'}
                         tone="primary"
                         onPress={handleCreateBlock}
                       />
@@ -699,6 +830,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
     marginTop: Spacing.sm,
+  },
+  cancelLink: {
+    alignSelf: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+  },
+  slotError: {
+    marginTop: Spacing.lg,
+    fontWeight: '700',
   },
   emptyState: {
     alignItems: 'center',

@@ -50,6 +50,7 @@ export default function DashboardScreen() {
   const [shop, setShop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchShopData = useCallback(async () => {
     const shopId = getMyShopId(user);
@@ -58,13 +59,15 @@ export default function DashboardScreen() {
       setLoading(false);
       return;
     }
+    setLoadFailed(false);
     try {
       const res = await api.get(`/shops/${shopId}`);
       setShop(res.data.shop);
       setBarbers(res.data.barbers);
     } catch (e) {
       console.log(e);
-      Alert.alert("Error", "Could not load shop data. Pull to refresh.");
+      setLoadFailed(true);
+      Alert.alert("Error", "Could not load shop data. Please try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -83,7 +86,9 @@ export default function DashboardScreen() {
     fetchShopData();
   };
 
-  if (loading) {
+  const waitingForShop = !shop && !!getMyShopId(user) && !loadFailed;
+
+  if (loading || (waitingForShop && user?.applicationStatus !== "suspended")) {
     return (
       <OwnerScreen>
         <View style={styles.center}>
@@ -163,6 +168,40 @@ export default function DashboardScreen() {
                 ]}
               >
                 Request Review
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </OwnerScreen>
+    );
+  }
+
+  if (!shop && getMyShopId(user)) {
+    return (
+      <OwnerScreen>
+        <View style={styles.welcomeContainer}>
+          <View style={styles.welcomeContent}>
+            <Text style={[styles.welcomeTitle, { color: colors.text }]}>
+              Could not load your shop
+            </Text>
+            <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
+              Your shop is safe. Check your connection and try again.
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryCta, { backgroundColor: colors.tint }]}
+              onPress={() => {
+                setLoading(true);
+                fetchShopData();
+              }}
+            >
+              <RotateCcw size={18} color={colors.actionPrimaryText} />
+              <Text
+                style={[
+                  styles.primaryCtaText,
+                  { color: colors.actionPrimaryText },
+                ]}
+              >
+                Try Again
               </Text>
             </TouchableOpacity>
           </View>
