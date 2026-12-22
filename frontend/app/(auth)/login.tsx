@@ -34,6 +34,8 @@ export default function LoginScreen() {
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [resendIn, setResendIn] = useState(0);
+
   const verifyingRef = useRef(false);
   const phoneValid = Boolean(normalizeIndianPhone(phone));
   const sheetColor = theme === "dark" ? "#18181b" : "#F7F8FA";
@@ -46,6 +48,12 @@ export default function LoginScreen() {
     }
   }, [otp, step]);
 
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn(resendIn - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
   const handlePhoneChange = (text: string) => {
     let digits = text.replace(/\D/g, "");
     // +91 is already shown — strip country/trunk prefix from paste, keep 10 digits.
@@ -54,7 +62,8 @@ export default function LoginScreen() {
     } else if (digits.length >= 11 && digits.startsWith("0")) {
       digits = digits.slice(1);
     }
-    setPhone(digits.slice(0, 10));
+    // Extra digits stay visible: cutting them could text a stranger.
+    setPhone(digits.slice(0, 12));
   };
 
   const handleSendOtp = async () => {
@@ -72,6 +81,7 @@ export default function LoginScreen() {
       await api.post("/auth/otp", { phone: normalized });
       setOtp("");
       setStep(2);
+      setResendIn(30);
     } catch (e: any) {
       console.log("OTP Error:", e);
       let msg = "Something went wrong.";
@@ -156,11 +166,28 @@ export default function LoginScreen() {
                   }}
                 />
               ) : (
-                <OtpCodeInput
-                  value={otp}
-                  onChangeText={setOtp}
-                  editable={!loading}
-                />
+                <>
+                  <View style={styles.sentRow}>
+                    <Text style={{ color: colors.textMuted }}>
+                      Code sent to +91 {phone}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={handleChangeNumber}
+                      disabled={loading}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.link, { color: colors.tint }]}>
+                        Change number
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  <OtpCodeInput
+                    value={otp}
+                    onChangeText={setOtp}
+                    editable={!loading}
+                  />
+                </>
               )}
 
               <ScalePress
@@ -184,6 +211,24 @@ export default function LoginScreen() {
                   </Text>
                 )}
               </ScalePress>
+
+              {step === 2 ? (
+                <TouchableOpacity
+                  onPress={handleSendOtp}
+                  disabled={loading || resendIn > 0}
+                  style={styles.resend}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={[
+                      styles.link,
+                      { color: resendIn > 0 ? colors.textMuted : colors.tint },
+                    ]}
+                  >
+                    {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           </View>
         </ScrollView>
@@ -216,6 +261,22 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 400,
     alignSelf: "center",
+    marginTop: Spacing.sm,
+  },
+  sentRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
+  },
+  link: {
+    fontWeight: "600",
+  },
+  resend: {
+    alignSelf: "center",
+    minHeight: 44,
+    justifyContent: "center",
     marginTop: Spacing.sm,
   },
   btn: {
