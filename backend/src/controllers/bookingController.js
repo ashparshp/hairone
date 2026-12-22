@@ -129,7 +129,11 @@ exports.getMyBookings = async (req, res) => {
 
     const bookings = await Booking.find({ userId })
       .populate("barberId", "name")
-      .populate("shopId", "name address image coordinates")
+      .populate({
+        path: "shopId",
+        select: "name address image coordinates rating reviewCount ownerId",
+        populate: { path: "ownerId", select: "phone" },
+      })
       .sort({ createdAt: -1 });
     res.json(bookings);
   } catch (error) {
