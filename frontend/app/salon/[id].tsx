@@ -25,11 +25,12 @@ import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { formatLocalDate } from '../../utils/date';
 import { getBookingId } from '../../utils/ticket';
+import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
 import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
 
 export default function ShopDetailsScreen() {
   const params = useLocalSearchParams();
-  const { id, name, address, rating, reviewCount } = params;
+  const { id, name, address, rating, reviewCount, rebook } = params;
   const router = useRouter();
   const { user, login, token, refreshUser } = useAuth();
   const { showToast } = useToast();
@@ -294,6 +295,30 @@ export default function ShopDetailsScreen() {
       setDetailsLoading(false);
     }
   };
+
+  // "Book again": preselect the past services once the current menu has loaded.
+  const rebookAppliedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const names = parseRebookParam(rebook);
+    const key = `${id}:${rebook}`;
+    if (names.length === 0 || detailsLoading || !shop?.services) return;
+    if (rebookAppliedRef.current === key) return;
+    rebookAppliedRef.current = key;
+
+    const { matched, missing } = matchRebookServices(shop, names);
+    if (matched.length > 0) {
+      setSelectedServices(prev => (prev.length > 0 ? prev : matched));
+      if (matched.every(item => item.type === 'combo')) setActiveTab('combos');
+    }
+    if (missing > 0) {
+      showToast(
+        matched.length > 0
+          ? "Some past services are no longer offered"
+          : "Those services are no longer offered. Please choose again.",
+        "info",
+      );
+    }
+  }, [rebook, id, detailsLoading, shop, showToast]);
 
   const isFav = user?.favorites?.includes(id as string);
 

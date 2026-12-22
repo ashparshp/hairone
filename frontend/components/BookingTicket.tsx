@@ -1,232 +1,98 @@
 import React, { useState } from "react";
-import {
-  Share,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
-import { QrCode as QrIcon, Share2 } from "lucide-react-native";
+import { QrCode as QrIcon } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 import { Spacing } from "../constants/Spacing";
 import { buildTicketQrValue } from "../utils/ticket";
-import { useToast } from "../context/ToastContext";
 
-type BookingTicketProps = {
+type TicketCodeProps = {
   bookingId?: string | null;
   bookingKey?: string | null;
-  shopName?: string | null;
-  date?: string | null;
-  startTime?: string | null;
-  compact?: boolean;
 };
 
-export function BookingTicket({
+/** Check-in QR. Always dark on white so scanners can read it. */
+export function TicketQr({
   bookingId,
   bookingKey,
-  shopName,
-  date,
-  startTime,
-  compact = false,
-}: BookingTicketProps) {
-  const { colors, theme } = useTheme();
-  const { showToast } = useToast();
-  const [qrFailed, setQrFailed] = useState(false);
-
+  size,
+}: TicketCodeProps & { size: number }) {
+  const [failed, setFailed] = useState(false);
   const pin = (bookingKey || "").toString().trim();
-  const qrValue = buildTicketQrValue(bookingId, pin);
-  const showQr = Boolean(pin || bookingId) && !qrFailed;
-  const qrSize = compact ? 140 : 180;
 
-  const sharePin = async () => {
-    if (!pin) {
-      showToast("PIN not available yet", "error");
-      return;
-    }
-    try {
-      await Share.share({
-        message: shopName
-          ? `HairOne booking at ${shopName}\nPIN: ${pin}${date ? `\n${date} ${startTime || ""}` : ""}`
-          : `HairOne booking PIN: ${pin}`,
-      });
-    } catch {
-      showToast("Could not share PIN", "error");
-    }
-  };
+  if (failed || (!pin && !bookingId)) {
+    return (
+      <View style={[styles.fallback, { width: size, height: size }]}>
+        <QrIcon size={size > 120 ? 48 : 28} color="#94a3b8" />
+        <Text style={styles.fallbackText}>
+          {pin ? "Use your PIN" : "Loading ticket"}
+        </Text>
+      </View>
+    );
+  }
 
   return (
-    <View style={styles.wrap}>
-      <Text style={[styles.kicker, { color: colors.textMuted }]}>
-        Show at salon check-in
-      </Text>
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel="Check-in QR code"
+    >
+      <QRCode
+        value={buildTicketQrValue(bookingId, pin)}
+        size={size}
+        backgroundColor="#ffffff"
+        color="#18181b"
+        onError={() => setFailed(true)}
+      />
+    </View>
+  );
+}
 
-      <View
-        style={[
-          styles.pinCard,
-          {
-            backgroundColor: theme === "dark" ? colors.surfaceSoft : colors.surfaceSoft,
-            borderColor: colors.border,
-          },
-        ]}
-      >
-        <Text style={[styles.pinLabel, { color: colors.textMuted }]}>
+/** Small QR beside the PIN, for use inside a booking card. */
+export function BookingTicket({ bookingId, bookingKey }: TicketCodeProps) {
+  const { colors } = useTheme();
+  const pin = (bookingKey || "").toString().trim();
+
+  return (
+    <View style={styles.row}>
+      <View style={[styles.qrCard, { borderColor: colors.border }]}>
+        <TicketQr bookingId={bookingId} bookingKey={bookingKey} size={92} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={[styles.label, { color: colors.textMuted }]}>
           Booking PIN
         </Text>
-        <Text style={[styles.pinValue, { color: colors.tint }]}>
-          {pin || "————"}
+        <Text style={[styles.pin, { color: colors.text }]}>
+          {pin || "––––"}
         </Text>
-        <Text style={[styles.pinHint, { color: colors.textMuted }]}>
-          Tell this code to the salon if QR is not scanned
+        <Text style={[styles.label, { color: colors.textMuted }]}>
+          Show either one at the counter
         </Text>
       </View>
-
-      <View
-        style={[
-          styles.qrCard,
-          {
-            backgroundColor: "#ffffff",
-            borderColor: colors.border,
-          },
-        ]}
-      >
-        {showQr ? (
-          <QRCode
-            value={qrValue}
-            size={qrSize}
-            backgroundColor="#ffffff"
-            color="#0f172a"
-            onError={() => setQrFailed(true)}
-          />
-        ) : (
-          <View style={styles.qrFallback}>
-            <QrIcon size={48} color="#94a3b8" />
-            <Text style={styles.qrFallbackText}>
-              {pin
-                ? "QR unavailable — use your PIN above"
-                : "Ticket details loading…"}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {(shopName || date) && (
-        <View style={styles.meta}>
-          {!!shopName && (
-            <Text style={[styles.metaTitle, { color: colors.text }]} numberOfLines={2}>
-              {shopName}
-            </Text>
-          )}
-          {(date || startTime) && (
-            <Text style={[styles.metaSub, { color: colors.textMuted }]}>
-              {[date, startTime].filter(Boolean).join(" · ")}
-            </Text>
-          )}
-        </View>
-      )}
-
-      {!!pin && (
-        <TouchableOpacity
-          style={[styles.shareBtn, { borderColor: colors.border }]}
-          onPress={sharePin}
-          accessibilityRole="button"
-          accessibilityLabel="Share booking PIN"
-        >
-          <Share2 size={16} color={colors.text} />
-          <Text style={[styles.shareText, { color: colors.text }]}>Share PIN</Text>
-        </TouchableOpacity>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    width: "100%",
-    alignItems: "center",
-  },
-  kicker: {
-    fontSize: 12,
-    fontWeight: "600",
-    letterSpacing: 1,
-    textTransform: "uppercase",
-    marginBottom: Spacing.md,
-  },
-  pinCard: {
-    width: "100%",
-    borderWidth: 1,
-    borderRadius: Spacing.round.lg,
-    paddingVertical: Spacing.lg,
-    paddingHorizontal: Spacing.xl,
-    alignItems: "center",
-    marginBottom: Spacing.lg,
-  },
-  pinLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-  },
-  pinValue: {
-    fontSize: 40,
-    fontWeight: "800",
-    letterSpacing: 8,
-    marginTop: Spacing.sm,
-  },
-  pinHint: {
-    fontSize: 12,
-    textAlign: "center",
-    marginTop: Spacing.sm,
-    lineHeight: 18,
-  },
+  row: { flexDirection: "row", alignItems: "center", gap: 18 },
+  rowText: { flex: 1, gap: 2 },
   qrCard: {
-    padding: Spacing.lg,
-    borderRadius: Spacing.round.lg,
+    backgroundColor: "#ffffff",
     borderWidth: 1,
-    marginBottom: Spacing.lg,
-    minHeight: 160,
-    minWidth: 160,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  qrFallback: {
-    alignItems: "center",
-    justifyContent: "center",
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    maxWidth: 200,
-  },
-  qrFallbackText: {
-    color: "#64748b",
-    fontSize: 12,
-    textAlign: "center",
-    lineHeight: 18,
-  },
-  meta: {
-    alignItems: "center",
-    marginBottom: Spacing.md,
-    paddingHorizontal: Spacing.md,
-  },
-  metaTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  metaSub: {
-    fontSize: 13,
-    marginTop: 4,
-  },
-  shareBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
-    borderWidth: 1,
+    padding: Spacing.sm,
     borderRadius: Spacing.round.md,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
   },
-  shareText: {
-    fontSize: 13,
-    fontWeight: "600",
+  fallback: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing.xs,
+  },
+  fallbackText: { color: "#64748b", fontSize: 12, textAlign: "center" },
+  label: { fontSize: 13, lineHeight: 18 },
+  pin: {
+    fontSize: 34,
+    fontWeight: "700",
+    letterSpacing: 4,
+    fontVariant: ["tabular-nums"],
   },
 });

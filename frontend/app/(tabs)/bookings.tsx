@@ -1,30 +1,47 @@
-import { Calendar, Clock, MapPin, Phone, QrCode, RefreshCw, Star, X } from 'lucide-react-native';
+import { CheckCircle, ChevronRight, Clock, MapPin, Phone, QrCode, Star, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
-import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, RefreshControl } from 'react-native';
+import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, RefreshControl } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useBooking } from '../../context/BookingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { FadeInView } from '../../components/AnimatedViews';
+import { BookingAction, BookingActionRow } from '../../components/BookingActionRow';
 import { BookingTicket } from '../../components/BookingTicket';
-import { UserAvatar } from '../../components/UserAvatar';
+import { TicketModal } from '../../components/TicketModal';
 import { formatLocalDate } from '../../utils/date';
 import { rememberShopCover } from '../../utils/shopImageCache';
 import { createReview } from '../../services/api';
+import { openDirections } from '../../utils/bookingActions';
+import {
+  BookingLike,
+  byStartTime,
+  formatBookingDay,
+  formatPastStatus,
+  formatPayment,
+  formatRelativeDay,
+  formatServices,
+  getBarberName,
+  getShop,
+  getShopPhone,
+  isActiveBooking,
+  isBookingToday,
+} from '../../utils/bookingDisplay';
 
 export default function BookingsScreen() {
   const { myBookings, bookingsError, cancelBooking, fetchBookings } = useBooking();
   const { colors, theme } = useTheme();
   const { showToast } = useToast();
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState('upcoming');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   
   // Refresh when focused
   useFocusEffect(
     useCallback(() => {
-        if(fetchBookings) fetchBookings();
+        if(fetchBookings) fetchBookings().finally(() => setLoaded(true));
     }, [fetchBookings])
   );
 
@@ -57,21 +74,15 @@ export default function BookingsScreen() {
   // --- FIX: SAFE CHECK (myBookings || []) ---
   const safeBookings = myBookings || [];
 
-  // Active visit (checked-in) stays in upcoming; no-show/missed go to history
-  const upcomingBookings = safeBookings.filter(
-    (b: any) =>
-      b.status === 'upcoming' ||
-      b.status === 'pending' ||
-      b.status === 'checked-in',
-  );
-  const pastBookings = safeBookings.filter(
-    (b: any) =>
-      b.status === 'completed' ||
-      b.status === 'cancelled' ||
-      b.status === 'missed' ||
-      b.status === 'no-show',
-  );
-  const displayList = activeTab === 'upcoming' ? upcomingBookings : pastBookings;
+  const activeBookings = safeBookings.filter(isActiveBooking).sort(byStartTime);
+  const pastBookings = safeBookings
+    .filter((b: any) => !isActiveBooking(b) && b.status !== 'blocked')
+    .sort((a, b) => byStartTime(b, a));
+
+  const idOf = (b: any): string => b._id || b.id;
+  // The next visit is open until the customer picks a later one.
+  const openBooking: any =
+    activeBookings.find((b) => idOf(b) === openId) || activeBookings[0];
 
   const openReview = (booking: any) => {
     setSelectedBooking(booking);
@@ -156,9 +167,6 @@ export default function BookingsScreen() {
     return 0;
   };
 
-  const getDisplayPrice = (booking: any) =>
-    booking.finalPrice ?? booking.totalPrice ?? booking.price ?? 0;
-
   // --- CANCELLATION LOGIC ---
   const initiateCancel = (booking: any) => {
     const bookingDateTime = parseBookingDateTime(booking.date, booking.startTime);
@@ -210,104 +218,150 @@ export default function BookingsScreen() {
           address: shop.address || '',
           rating: String(shop.rating ?? 0),
           reviewCount: String(shop.reviewCount || 0),
+          rebook: JSON.stringify(booking.serviceNames || []),
         },
       } as any);
       return;
     }
-    router.push(`/salon/${shopId}` as any);
+    router.push({
+      pathname: '/salon/[id]',
+      params: {
+        id: String(shopId),
+        rebook: JSON.stringify(booking.serviceNames || []),
+      },
+    } as any);
   };
 
-// Dynamic Call Function
-const handleCall = (phoneNumber: string) => {
-    if (!phoneNumber) {
-        showToast("Phone number not available for this shop.", "error");
-        return;
+  const handleCall = async (phone: string) => {
+    try {
+      await Linking.openURL(`tel:${phone}`);
+    } catch {
+      showToast('Could not open the phone app', 'error');
     }
-    Linking.openURL(`tel:${phoneNumber}`);
-};
+  };
 
-// Dynamic Map Function
-const handleMap = (lat: number, lng: number, label: string) => {
-    if (!lat || !lng) {
-        showToast("Location coordinates not available.", "error");
-        return;
+  const handleDirections = async (booking: BookingLike) => {
+    try {
+      await openDirections(booking);
+    } catch {
+      showToast('Could not open maps', 'error');
+    }
+  };
+
+  const cardColors = { backgroundColor: colors.card, borderColor: colors.border };
+
+  const renderOpenBooking = (booking: any) => {
+    const isPending = booking.status === 'pending';
+    const isCheckedIn = booking.status === 'checked-in';
+    const barberName = getBarberName(booking);
+    const phone = getShopPhone(booking);
+
+    const StatusIcon = isPending ? Clock : isCheckedIn ? CheckCircle : null;
+    const statusColor = isPending
+      ? colors.statusWarning
+      : isCheckedIn
+        ? colors.statusSuccess
+        : colors.textMuted;
+    const statusText = isPending
+      ? 'Waiting for the salon'
+      : isCheckedIn
+        ? 'You’re checked in'
+        : booking === activeBookings[0]
+          ? 'Next visit'
+          : 'Upcoming visit';
+
+    const actions: BookingAction[] = [
+      { label: 'Directions', icon: MapPin, onPress: () => handleDirections(booking) },
+    ];
+    if (phone) {
+      actions.push({ label: 'Call salon', icon: Phone, onPress: () => handleCall(phone) });
     }
 
-    const scheme = Platform.select({ ios: 'maps:0,0?q=', android: 'geo:0,0?q=' });
-    const latLng = `${lat},${lng}`;
-    const labelEncoded = label ? encodeURIComponent(label) : 'Shop Location';
-    
-    const url = Platform.select({
-        ios: `${scheme}${labelEncoded}@${latLng}`,
-        android: `${scheme}${latLng}(${labelEncoded})`
-    });
+    return (
+      <FadeInView key={idOf(booking)} duration={250}>
+        <View style={[styles.openCard, cardColors]}>
+          <View style={styles.openBody}>
+            <View style={styles.statusRow}>
+              {StatusIcon && <StatusIcon size={16} color={statusColor} />}
+              <Text style={[styles.statusText, { color: statusColor }]}>{statusText}</Text>
+            </View>
+            <Text style={[styles.when, { color: colors.text }]}>
+              {formatRelativeDay(booking.date)}, {booking.startTime}
+            </Text>
+            <Text style={[styles.body, { color: colors.textMuted }]}>
+              {formatBookingDay(booking.date)}{barberName ? ` with ${barberName}` : ''}
+            </Text>
 
-    if (url) {
-        Linking.openURL(url);
-    }
-};
+            <Text style={[styles.rowTitle, { color: colors.text, marginTop: 14 }]}>
+              {getShop(booking).name || 'Your salon'}
+            </Text>
+            <Text style={[styles.body, { color: colors.textMuted }]}>{formatServices(booking)}</Text>
+            <Text style={[styles.body, { color: colors.text }]}>{formatPayment(booking)}</Text>
+
+            {!isPending && !isCheckedIn && (
+              isBookingToday(booking) ? (
+                <View style={[styles.todayTicket, { borderTopColor: colors.border }]}>
+                  <BookingTicket
+                    bookingId={idOf(booking)}
+                    bookingKey={booking.bookingKey}
+                  />
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={[styles.mainBtn, styles.ticketBtn, { backgroundColor: colors.buttonBackground }]}
+                  onPress={() => openTicket(booking)}
+                  accessibilityRole="button"
+                >
+                  <QrCode size={18} color={colors.buttonText} />
+                  <Text style={[styles.mainBtnText, { color: colors.buttonText }]}>Show ticket</Text>
+                </TouchableOpacity>
+              )
+            )}
+          </View>
+          <BookingActionRow actions={actions} />
+        </View>
+        {!isCheckedIn && (
+          <TouchableOpacity
+            style={styles.cancelLink}
+            onPress={() => initiateCancel(booking)}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.linkText, { color: colors.textMuted }]}>Cancel this booking</Text>
+          </TouchableOpacity>
+        )}
+      </FadeInView>
+    );
+  };
+
+  const renderEmpty = () => {
+    if (!loaded) return <ActivityIndicator color={colors.tint} style={{ marginVertical: 48 }} />;
+    // A failed load is not the same as having no visits.
+    if (bookingsError) return null;
+    return (
+      <View style={[styles.openCard, styles.emptyCard, cardColors]}>
+        <Text style={[styles.rowTitle, { color: colors.text }]}>No visits booked</Text>
+        <Text style={[styles.body, styles.emptyText, { color: colors.textMuted }]}>
+          {pastBookings.length > 0
+            ? 'Book again from a past visit, or find somewhere new.'
+            : 'Your next visit and its ticket will show here.'}
+        </Text>
+        <TouchableOpacity
+          style={[styles.mainBtn, { backgroundColor: colors.buttonBackground }]}
+          onPress={() => router.push('/(tabs)/home' as any)}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.mainBtnText, { color: colors.buttonText }]}>Find a salon</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
 
   return (
     <>
     <View style={[styles.container, {backgroundColor: colors.background}]}>
-        <View style={{paddingHorizontal: 20, paddingTop: 60, paddingBottom: 20}}>
-            <Text style={[styles.heading1, {color: colors.text}]}>My Bookings</Text>
-        </View>
-
-        <View style={styles.tabWrapper}>
-            <View style={[styles.tabContainer, {backgroundColor: theme === 'dark' ? '#0f172a' : '#f1f5f9', borderColor: colors.border}]}>
-                <TouchableOpacity 
-                    style={[
-                        styles.tab, 
-                        activeTab === 'upcoming' && { 
-                            backgroundColor: colors.tint,
-                            shadowColor: "#000",
-                            shadowOffset: { width: 0, height: 1 },
-                            shadowOpacity: 0.2,
-                            shadowRadius: 1.41,
-                            elevation: 2
-                        }
-                    ]}
-                    onPress={() => setActiveTab('upcoming')}
-                    accessibilityRole="tab"
-                    accessibilityLabel="Upcoming bookings"
-                    accessibilityState={{ selected: activeTab === 'upcoming' }}
-                >
-                    <Text style={[
-                        styles.tabText, 
-                        {color: colors.textMuted}, 
-                        activeTab === 'upcoming' && {color: '#000', fontWeight: 'bold'}
-                    ]}>Upcoming</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                    style={[
-                        styles.tab, 
-                        activeTab === 'history' && { 
-                            backgroundColor: colors.tint,
-                            shadowColor: "#000",
-                            shadowOffset: { width: 0, height: 1 },
-                            shadowOpacity: 0.2,
-                            shadowRadius: 1.41,
-                            elevation: 2
-                        }
-                    ]}
-                    onPress={() => setActiveTab('history')}
-                    accessibilityRole="tab"
-                    accessibilityLabel="Booking history"
-                    accessibilityState={{ selected: activeTab === 'history' }}
-                >
-                    <Text style={[
-                        styles.tabText, 
-                        {color: colors.textMuted}, 
-                        activeTab === 'history' && {color: '#000', fontWeight: 'bold'}
-                    ]}>History</Text>
-                </TouchableOpacity>
-            </View>
-        </View>
-
-        {/* Added paddingBottom: 120 to allow scrolling past bottom nav */}
+        {/* paddingBottom leaves room for the floating tab bar */}
         <ScrollView
-          contentContainerStyle={{padding: 20, paddingBottom: 120}}
+          contentContainerStyle={{paddingTop: 60, paddingBottom: 120}}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -316,186 +370,82 @@ const handleMap = (lat: number, lng: number, label: string) => {
             />
           }
         >
+            <Text style={[styles.heading1, {color: colors.text}]} accessibilityRole="header">Bookings</Text>
+
             {bookingsError && (
-              <Text style={{ color: '#ef4444', marginBottom: 12, textAlign: 'center' }}>
-                {bookingsError}
-              </Text>
-            )}
-            {displayList.length === 0 && (
-               <View style={styles.emptyState}>
-                   <Calendar size={48} color={colors.textMuted} />
-                   <Text style={{color: colors.textMuted, marginTop: 16}}>No {activeTab} bookings found.</Text>
-               </View>
+              <View style={styles.errorBox}>
+                <Text style={[styles.body, { color: colors.statusDanger }]}>{bookingsError}</Text>
+                <TouchableOpacity style={styles.link} onPress={onRefresh} accessibilityRole="button">
+                  <Text style={[styles.linkText, styles.underline, { color: colors.text }]}>Try again</Text>
+                </TouchableOpacity>
+              </View>
             )}
 
-            {displayList.map((booking: any, index: number) => {
-                
-                // --- STATUS BADGE LOGIC ---
-                let badgeBg = theme === 'dark' ? '#1e293b' : '#f1f5f9';
-                let badgeText = colors.textMuted;
+            {openBooking ? renderOpenBooking(openBooking) : renderEmpty()}
 
-                if (booking.status === 'upcoming' || booking.status === 'pending') {
-                    badgeBg = theme === 'dark' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(245, 158, 11, 0.2)';
-                    badgeText = colors.tint;
-                } else if (booking.status === 'cancelled') {
-                    // Brighter red for visibility in dark mode
-                    badgeBg = theme === 'dark' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.1)';
-                    badgeText = theme === 'dark' ? '#f87171' : '#ef4444'; 
-                } else if (booking.status === 'missed') {
-                    // Gray for missed
-                    badgeBg = theme === 'dark' ? '#334155' : '#e2e8f0';
-                    badgeText = colors.textMuted;
-                }
-
-                return (
-                <FadeInView key={booking._id || booking.id} delay={index * 100}>
-                <View style={[styles.bookingCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                    {/* Header Row */}
-                    <View style={styles.topRow}>
-                        <Text style={[styles.cardTitle, {color: colors.text}]} numberOfLines={1}>{booking.barberId?.name || 'Barber'}</Text>
-                        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
-                            {(booking.status === 'upcoming' || booking.status === 'pending') && (
-                                <>
-                                    <TouchableOpacity 
-                                        style={[styles.miniIconBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}
-                                        onPress={() => handleCall(booking.shopId?.ownerId?.phone)}
-                                    >
-                                        <Phone size={14} color={colors.text} />
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity 
-                                        style={[styles.miniIconBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}
-                                        onPress={() => handleMap(
-                                            booking.shopId?.coordinates?.lat, 
-                                            booking.shopId?.coordinates?.lng, 
-                                            booking.shopId?.name
-                                        )}
-                                    >
-                                        <MapPin size={14} color={colors.text} />
-                                    </TouchableOpacity>
-                                </>
-                            )}
-                            
-                            <View style={[styles.statusBadge, { backgroundColor: badgeBg }]}>
-                                <Text style={{
-                                    color: badgeText,
-                                    fontSize: 10, 
-                                    fontWeight: 'bold', 
-                                    textTransform: 'uppercase'
-                                }}>
-                                    {booking.status}
-                                </Text>
-                            </View>
-                        </View>
-                    </View>
-
-                    <Text style={[styles.cardSub, {color: colors.textMuted}]}>Booking ID: {booking.bookingKey || '####'}</Text>
-                    <View style={[styles.divider, {backgroundColor: colors.border}]} />
-
-                    <View style={styles.infoRow}>
-                        <View style={styles.iconText}>
-                            <Calendar size={14} color={colors.textMuted} />
-                            <Text style={[styles.infoText, {color: colors.text}]}>{booking.date}</Text>
-                        </View>
-                        <View style={styles.iconText}>
-                            <Clock size={14} color={colors.textMuted} />
-                            <Text style={[styles.infoText, {color: colors.tint}]}>{booking.startTime}</Text>
-                        </View>
-                        <View style={[styles.iconText, {marginLeft: 'auto'}]}>
-                             <Text style={{color: colors.text, fontWeight: 'bold'}}>₹{getDisplayPrice(booking)}</Text>
-                        </View>
-                    </View>
-
-                    <View style={[styles.servicesContainer, {backgroundColor: theme === 'dark' ? '#020617' : '#f8fafc', borderColor: colors.border}]}>
-                        {booking.serviceNames && booking.serviceNames.map((s: string, idx: number) => {
-                            const isCombo = s.includes('(') && s.includes(')');
-                            return (
-                                <Text key={idx} style={[styles.serviceText, {color: isCombo ? colors.text : colors.textMuted, fontWeight: isCombo ? '500' : 'normal'}]}>
-                                    • {s}
-                                </Text>
-                            );
-                        })}
-                    </View>
-
-                    <View style={styles.cardFooter}>
-                        <View style={{flexDirection: 'row', alignItems: 'center'}}>
-                            <UserAvatar
-                              uri={booking.barberId?.avatar}
-                              name={booking.barberId?.name || 'Staff'}
-                              size={24}
-                              style={{ marginRight: 8 }}
-                            />
-                            <Text style={{color: colors.text, fontSize: 12}}>{booking.barberId?.name}</Text>
-                        </View>
-                        
-                        <View style={{flexDirection: 'row', gap: 10}}>
-                            {(booking.status === 'upcoming' || booking.status === 'pending' || booking.status === 'checked-in') ? (
-                               <>
-                                 {booking.status !== 'checked-in' && (
-                                   <TouchableOpacity style={styles.cancelBtnSmall} onPress={() => initiateCancel(booking)}>
-                                      <Text style={{color: '#ffffff', fontSize: 12, fontWeight: 'bold'}}>Cancel</Text>
-                                   </TouchableOpacity>
-                                 )}
-                                 
-                                 <TouchableOpacity style={[styles.primaryBtnSmall, {backgroundColor: colors.tint}]} onPress={() => openTicket(booking)}>
-                                    <QrCode size={14} color="#020617" style={{marginRight: 4}}/>
-                                    <Text style={styles.primaryBtnText}>Ticket</Text>
-                                 </TouchableOpacity>
-                               </>
-                            ) : (
-                               <>
-                                 {booking.status !== 'cancelled' && (
-                                     <>
-                                        <TouchableOpacity
-                                          style={[styles.secondaryBtnSmall, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}
-                                          onPress={() => handleRebook(booking)}
-                                        >
-                                            <RefreshCw size={14} color={colors.text} style={{marginRight: 4}}/>
-                                            <Text style={{color: colors.text, fontSize: 12, fontWeight: 'bold'}}>Rebook</Text>
-                                        </TouchableOpacity>
-                                        {!booking.isRated && (
-                                            <TouchableOpacity style={[styles.primaryBtnSmall, {backgroundColor: colors.tint}]} onPress={() => openReview(booking)}>
-                                                <Text style={styles.primaryBtnText}>Rate</Text>
-                                            </TouchableOpacity>
-                                        )}
-                                     </>
-                                 )}
-                               </>
-                            )}
-                        </View>
-                    </View>
+            {activeBookings.filter((b) => b !== openBooking).map((booking: any) => (
+              <TouchableOpacity
+                key={idOf(booking)}
+                style={[styles.openCard, styles.laterRow, cardColors]}
+                onPress={() => setOpenId(idOf(booking))}
+                accessibilityRole="button"
+                accessibilityHint="Shows this booking’s details"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: colors.text }]}>
+                    {formatBookingDay(booking.date)}, {booking.startTime}
+                  </Text>
+                  <Text style={[styles.rowSub, { color: colors.textMuted }]}>
+                    {getShop(booking).name || 'Your salon'}
+                    {booking.status === 'pending' ? ', waiting for the salon' : ''}
+                  </Text>
                 </View>
-                </FadeInView>
-            )})}
+                <ChevronRight size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+            ))}
+
+            {pastBookings.length > 0 && (
+              <>
+                <Text style={[styles.section, { color: colors.text }]} accessibilityRole="header">Past visits</Text>
+                <View style={[styles.pastList, cardColors]}>
+                  {pastBookings.map((booking: any, index: number) => (
+                    <View
+                      key={idOf(booking)}
+                      style={[styles.pastRow, index > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.rowTitle, { color: colors.text }]}>
+                          {getShop(booking).name || 'Salon'}
+                        </Text>
+                        <Text style={[styles.rowSub, { color: colors.textMuted }]}>{formatServices(booking)}</Text>
+                        <Text style={[styles.rowSub, { color: colors.textMuted }]}>
+                          {formatBookingDay(booking.date)}, {formatPastStatus(booking)}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <TouchableOpacity style={styles.link} onPress={() => handleRebook(booking)} accessibilityRole="button">
+                          <Text style={[styles.linkText, styles.underline, { color: colors.text }]}>Book again</Text>
+                        </TouchableOpacity>
+                        {booking.status === 'completed' && !booking.isRated && (
+                          <TouchableOpacity style={styles.link} onPress={() => openReview(booking)} accessibilityRole="button">
+                            <Text style={[styles.linkText, styles.underline, { color: colors.text }]}>Rate visit</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </>
+            )}
         </ScrollView>
     </View>
 
     {/* --- 1. TICKET MODAL --- */}
-    <Modal visible={ticketModalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-            <View style={[styles.modalContent, {alignItems: 'center', backgroundColor: colors.card, borderColor: colors.border}]}>
-                <View style={{width: '100%', flexDirection: 'row', justifyContent: 'flex-end'}}>
-                    <TouchableOpacity onPress={() => setTicketModalVisible(false)}><X size={24} color={colors.text} /></TouchableOpacity>
-                </View>
-                <Text style={[styles.heading2, {color: colors.text, marginBottom: 4}]}>E-Ticket</Text>
-                <BookingTicket
-                  bookingId={selectedBooking?._id || selectedBooking?.id}
-                  bookingKey={selectedBooking?.bookingKey}
-                  shopName={
-                    typeof selectedBooking?.shopId === 'object'
-                      ? selectedBooking?.shopId?.name
-                      : undefined
-                  }
-                  date={selectedBooking?.date}
-                  startTime={selectedBooking?.startTime}
-                  compact
-                />
-                <TouchableOpacity style={[styles.submitBtn, {backgroundColor: colors.tint, marginTop: 8}]} onPress={() => setTicketModalVisible(false)}>
-                    <Text style={{color: '#020617', fontWeight: 'bold'}}>Close Ticket</Text>
-                </TouchableOpacity>
-            </View>
-        </View>
-    </Modal>
+    <TicketModal
+      booking={selectedBooking}
+      visible={ticketModalVisible}
+      onClose={() => setTicketModalVisible(false)}
+    />
 
     {/* --- 2. CUSTOM ALERT MODAL (CANCEL) --- */}
     <Modal visible={cancelModalVisible} transparent animationType="fade">
@@ -573,44 +523,34 @@ const handleMap = (lat: number, lng: number, label: string) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  heading1: { fontSize: 28, fontWeight: 'bold' },
+  heading1: { fontSize: 28, fontWeight: 'bold', letterSpacing: -0.4, paddingHorizontal: 20, paddingBottom: 16 },
   heading2: { fontSize: 18, fontWeight: 'bold' },
-  tabWrapper: { paddingHorizontal: 20, marginBottom: 10 },
-  tabContainer: { flexDirection: 'row', borderRadius: 12, padding: 4, borderWidth: 1 },
-  tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 8 },
-  tabText: { fontSize: 14, fontWeight: '600' },
-  emptyState: { alignItems: 'center', marginTop: 60, opacity: 0.5 },
-  bookingCard: { padding: 16, borderRadius: 16, marginBottom: 16, borderWidth: 1 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  cardTitle: { fontSize: 16, fontWeight: 'bold', flex: 1, marginRight: 8 },
-  cardSub: { fontSize: 12 },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  miniIconBtn: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  divider: { height: 1, marginVertical: 12 },
-  infoRow: { flexDirection: 'row', gap: 16, marginBottom: 12 },
-  iconText: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  infoText: { fontSize: 13, fontWeight: '500' },
-  servicesContainer: { padding: 10, borderRadius: 8, marginBottom: 12, borderWidth: 1 },
-  serviceText: { fontSize: 12 },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  primaryBtnSmall: { paddingHorizontal: 16, height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  secondaryBtnSmall: { paddingHorizontal: 16, height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  
-  cancelBtnSmall: { 
-    backgroundColor: '#ef4444', 
-    paddingHorizontal: 16, 
-    height: 36, 
-    borderRadius: 18, 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    justifyContent: 'center' 
-  },
-  
-  primaryBtnText: { color: '#020617', fontSize: 12, fontWeight: 'bold' },
+  openCard: { marginHorizontal: 20, marginBottom: 12, borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
+  openBody: { padding: 20 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  statusText: { fontSize: 14, fontWeight: '600' },
+  when: { fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.5, marginTop: 6, marginBottom: 4 },
+  body: { fontSize: 14, lineHeight: 20 },
+  todayTicket: { borderTopWidth: 1, marginTop: 16, paddingTop: 16 },
+  mainBtn: { minHeight: 50, borderRadius: 14, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  ticketBtn: { marginTop: 16 },
+  mainBtnText: { fontSize: 16, fontWeight: '700' },
+  cancelLink: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, marginTop: -4, marginBottom: 12 },
+  link: { minHeight: 44, justifyContent: 'center' },
+  linkText: { fontSize: 14, fontWeight: '600' },
+  underline: { textDecorationLine: 'underline' },
+  laterRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14 },
+  rowTitle: { fontSize: 16, fontWeight: '600' },
+  rowSub: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  section: { fontSize: 15, fontWeight: '700', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 10 },
+  pastList: { borderTopWidth: 1, borderBottomWidth: 1 },
+  pastRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14 },
+  emptyCard: { alignItems: 'center', paddingHorizontal: 20, paddingVertical: 28 },
+  emptyText: { textAlign: 'center', marginTop: 4, marginBottom: 16 },
+  errorBox: { paddingHorizontal: 20, marginBottom: 12 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: 24 },
   modalContent: { padding: 24, borderRadius: 16, borderWidth: 1, width: '100%' },
   submitBtn: { padding: 16, borderRadius: 12, alignItems: 'center', width: '100%' },
-  ticketInfoBox: { alignItems: 'center', marginBottom: 24 },
   alertContent: { padding: 24, borderRadius: 24, alignItems: 'center', borderWidth: 1 },
   alertIconBox: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   refundBox: { width: '100%', padding: 16, borderRadius: 12, alignItems: 'center', marginBottom: 24, borderWidth: 1 },
