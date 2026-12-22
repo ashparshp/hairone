@@ -57,7 +57,7 @@ export default function ManageGalleryScreen() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
-        quality: 1,
+        quality: 0.6,
       });
 
       if (!result.canceled && result.assets[0].uri) {

@@ -4,6 +4,16 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
+      }
+    },
     "release-apk": {
       "channel": "production",
       "android": {

@@ -5,6 +5,7 @@ import { Alert, Platform } from "react-native";
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 const DEFAULT_TIMEOUT_MS = 10000;
 const PAYMENT_TIMEOUT_MS = 45000;
+const UPLOAD_TIMEOUT_MS = 60000;
 
 if (!API_URL) {
   throw new Error(
@@ -68,9 +69,9 @@ const showSessionExpiredOnce = () => {
 api.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     const url = config.url || "";
-    config.timeout = url.includes("/payments/")
-      ? PAYMENT_TIMEOUT_MS
-      : DEFAULT_TIMEOUT_MS;
+    if (config.data instanceof FormData) config.timeout = UPLOAD_TIMEOUT_MS;
+    else if (url.includes("/payments/")) config.timeout = PAYMENT_TIMEOUT_MS;
+    else config.timeout = DEFAULT_TIMEOUT_MS;
 
     let token = memoryToken;
     if (!token) {
