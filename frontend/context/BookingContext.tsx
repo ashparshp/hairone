@@ -1,7 +1,7 @@
-import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useRef, useState, useEffect } from 'react';
 import { AppState } from 'react-native';
 import { Booking } from '../types';
-import api from '../services/api';
+import api, { getApiAuthToken } from '../services/api';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
@@ -23,6 +23,10 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   const userId = user?._id;
   const role = user?.role;
 
+  // Counts the requests, to know which answer is the newest.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
   // Screens load again whenever this function changes, so it must stay the
   // same until someone else logs in.
   const fetchBookings = useCallback(async () => {
@@ -33,13 +37,20 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       setBookingsError(null);
       return;
     }
+    const login = getApiAuthToken();
+    const request = ++asked.current;
+    // Someone else may use the phone by now, or a newer answer is on screen.
+    const isOld = () =>
+      getApiAuthToken() !== login || request < shown.current;
     try {
       const res = await api.get(`/bookings/user/${userId}`);
+      if (isOld()) return;
+      shown.current = request;
       setMyBookings(res.data || []);
       setBookingsError(null);
     } catch (e) {
       if (__DEV__) console.log("Error fetching bookings", e);
-      setBookingsError("Could not load bookings. Pull to refresh.");
+      if (!isOld()) setBookingsError("Could not load bookings. Pull to refresh.");
     }
   }, [userId, role]);
 
@@ -72,11 +83,9 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api.put(`/bookings/${id}/cancel`);
 
-      const updated = myBookings.map(b =>
-        // @ts-ignore
-        b._id === id ? { ...b, status: 'cancelled' } : b
+      setMyBookings(list =>
+        list.map(b => (b._id === id ? { ...b, status: 'cancelled' } : b)),
       );
-      setMyBookings(updated);
 
       if (res.data?.walletCreditIssued > 0) {
         await refreshUser();

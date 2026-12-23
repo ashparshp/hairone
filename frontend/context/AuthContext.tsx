@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useRouter, useSegments } from 'expo-router';
 import { User } from '../types';
 import api, {
@@ -15,6 +15,8 @@ import {
   needsProfileOnboarding,
   setOnboardingSkipped,
 } from '../utils/onboarding';
+import { getServerFeatures } from '../services/features';
+import { readFlag, removeFlag, writeFlag } from '../utils/phoneFlags';
 import {
   clearSessionCache,
   readSessionCache,
@@ -44,23 +46,38 @@ const saveSession = async (session: SessionCache) => {
   if (getApiAuthToken() === session.token) await writeSessionCache(session);
 };
 
+/** The login that the server still has to end, kept until it has. */
+const ENDING_KEY = 'hairone_ending_login_v1';
+
 /**
  * With the login the server also forgets this phone, so that no messages for
- * the old account arrive. After a bad connection the request is sent again.
+ * the old account arrive. Answers whether there is nothing left to do.
  */
-async function endLogin(token: string, retries = [5, 30, 120]): Promise<void> {
+async function finishLogout(): Promise<boolean> {
+  const token = await readFlag(ENDING_KEY);
+  if (!token) return true;
+  // The older server ends every login of the account, so not after a new one.
+  if (getApiAuthToken() && !(await getServerFeatures()).notifications) {
+    return false;
+  }
   try {
     await api.post('/auth/logout', undefined, {
       headers: { Authorization: `Bearer ${token}` },
       silent: true,
     });
   } catch (e: any) {
-    const answered = e?.response && e.response.status < 500;
-    const [seconds, ...later] = retries;
-    if (answered || seconds === undefined) return;
+    if (!e?.response || e.response.status >= 500) return false;
+  }
+  if ((await readFlag(ENDING_KEY)) === token) await removeFlag(ENDING_KEY);
+  return true;
+}
+
+/** After a bad connection it is tried again, also at the next start. */
+async function endLogin(token: string) {
+  await writeFlag(ENDING_KEY, token);
+  for (const seconds of [0, 5, 30, 120]) {
     await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-    // The older server ends every login of the account, so not after a new one.
-    if (!getApiAuthToken()) await endLogin(token, later);
+    if (await finishLogout()) return;
   }
 }
 
@@ -341,6 +358,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setupAuthInterceptor(logout);
   }, [logout]);
+
+  // A logout that never reached the server is finished as soon as possible.
+  useEffect(() => {
+    if (isLoading) return;
+    void finishLogout();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void finishLogout();
+    });
+    return () => subscription.remove();
+  }, [isLoading]);
 
   const updateUser = React.useCallback(async (profile: User) => {
     // The person may have logged out while this was on its way.
