@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
+import { useNotifications } from "../../context/NotificationsContext";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
@@ -19,6 +20,7 @@ import { FadeInView } from "../../components/AnimatedViews";
 import { OwnerFormScroll } from "../../components/owner/OwnerUI";
 import { UserAvatar } from "../../components/UserAvatar";
 import {
+  Bell,
   LogOut,
   User,
   Briefcase,
@@ -55,6 +57,9 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { colors, theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
+  const { features, permission, refresh } = useNotifications();
+
+  useEffect(() => refresh(), [refresh]);
 
   const [applying, setApplying] = useState(false);
   const [bizName, setBizName] = useState(user?.businessName || "");
@@ -823,6 +828,21 @@ export default function ProfileScreen() {
             onPress={() => router.push("/(tabs)/favorites" as any)}
           />
         )}
+
+        {features?.notifications && user?.role !== "admin" ? (
+          <MenuItem
+            icon={Bell}
+            label="Notifications"
+            subLabel={
+              permission === "on"
+                ? "On"
+                : permission === "unavailable"
+                  ? "News about bookings"
+                  : "Off on this phone"
+            }
+            onPress={() => router.push("/notifications" as any)}
+          />
+        ) : null}
 
         <MenuItem
           icon={theme === "dark" ? Moon : Sun}

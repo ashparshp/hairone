@@ -2,9 +2,9 @@
   "expo": {
     "name": "hairone",
     "slug": "hairone",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.1.0",
     "updates": {
       "enabled": true,
       "checkAutomatically": "NEVER",
@@ -50,7 +50,15 @@
         }
       ],
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#D4AF37",
+          "defaultChannel": "bookings"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

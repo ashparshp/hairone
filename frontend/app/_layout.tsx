@@ -4,6 +4,7 @@ import { BookingProvider } from "../context/BookingContext";
 import { ToastProvider } from "../context/ToastContext";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { LocationProvider } from "../context/LocationContext";
+import { NotificationsProvider } from "../context/NotificationsContext";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { Platform } from "react-native";
@@ -54,6 +55,7 @@ function AppContent() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="salon" />
         <Stack.Screen name="wallet" />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="support/index" />
         <Stack.Screen name="support/[id]" />
         <Stack.Screen name="admin" />
@@ -69,9 +71,11 @@ export default function RootLayout() {
       <ThemeProvider>
         <ToastProvider>
           <BookingProvider>
-            <LocationProvider>
-              <AppContent />
-            </LocationProvider>
+            <NotificationsProvider>
+              <LocationProvider>
+                <AppContent />
+              </LocationProvider>
+            </NotificationsProvider>
           </BookingProvider>
         </ToastProvider>
       </ThemeProvider>

@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, RefreshControl, Modal, TextInput, Alert, KeyboardAvoidingView, ScrollView, Platform, SectionList, Linking, AppState
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationsContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { FadeInView } from '../../components/AnimatedViews';
@@ -55,6 +56,8 @@ export default function ShopScheduleScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
+  const { news } = useNotifications();
+  const { filter } = useLocalSearchParams<{ filter?: string }>();
   const shopId = getMyShopId(user);
 
   const [bookings, setBookings] = useState<any[]>([]);
@@ -65,7 +68,7 @@ export default function ShopScheduleScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [activeFilter, setActiveFilter] = useState('today');
+  const [activeFilter, setActiveFilter] = useState(filter === 'upcoming' ? filter : 'today');
   const [startDate, setStartDate] = useState(getToday);
   const [endDate, setEndDate] = useState(getToday);
   const [showStartPicker, setShowStartPicker] = useState(false);
@@ -155,6 +158,14 @@ export default function ShopScheduleScreen() {
     reload.current = fetchSchedule;
   }, [fetchSchedule]);
 
+  // A notification about a booking arrived while the schedule is open.
+  const seenNews = useRef(news);
+  useEffect(() => {
+    if (seenNews.current === news) return;
+    seenNews.current = news;
+    reload.current();
+  }, [news]);
+
   useFocusEffect(
     useCallback(() => {
       fetchSchedule();
@@ -178,10 +189,10 @@ export default function ShopScheduleScreen() {
     setLoading(true);
   };
 
-  const chooseFilter = (filter: string) => {
-    if (filter === activeFilter) return;
+  const chooseFilter = (next: string) => {
+    if (next === activeFilter) return;
     startOver();
-    setActiveFilter(filter);
+    setActiveFilter(next);
     setShowStartPicker(false);
     setShowEndPicker(false);
   };

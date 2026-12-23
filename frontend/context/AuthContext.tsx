@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { useRouter, useSegments } from 'expo-router';
 import { User } from '../types';
 import api, {
+  getApiAuthToken,
   setupAuthInterceptor,
   resetUnauthorizedGate,
   setApiAuthToken,
@@ -17,6 +18,7 @@ import {
 import {
   clearSessionCache,
   readSessionCache,
+  SessionCache,
   shouldRefreshSession,
   writeSessionCache,
 } from '../utils/sessionCache';
@@ -30,10 +32,37 @@ interface AuthContextType {
   login: (token: string, userData: any) => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
+  /** For replies that already carry the changed profile. */
+  updateUser: (profile: User) => Promise<void>;
   dismissOnboarding: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
+
+/** Keeps the session on the phone, unless that login has ended meanwhile. */
+const saveSession = async (session: SessionCache) => {
+  if (getApiAuthToken() === session.token) await writeSessionCache(session);
+};
+
+/**
+ * With the login the server also forgets this phone, so that no messages for
+ * the old account arrive. After a bad connection the request is sent again.
+ */
+async function endLogin(token: string, retries = [5, 30, 120]): Promise<void> {
+  try {
+    await api.post('/auth/logout', undefined, {
+      headers: { Authorization: `Bearer ${token}` },
+      silent: true,
+    });
+  } catch (e: any) {
+    const answered = e?.response && e.response.status < 500;
+    const [seconds, ...later] = retries;
+    if (answered || seconds === undefined) return;
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    // The older server ends every login of the account, so not after a new one.
+    if (!getApiAuthToken()) await endLogin(token, later);
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -60,7 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       markRefreshed = false,
       previousRefreshedAt?: number,
     ) => {
-      await writeSessionCache({
+      await saveSession({
         token: nextToken,
         user: nextUser,
         onboardingSkipped,
@@ -77,14 +106,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void api
         .get('/auth/me', { timeout: 4000 })
         .then(async (res) => {
-          if (!res.data) return;
+          // Logged out, or in as somebody else, while the answer was on its way.
+          if (!res.data || getApiAuthToken() !== activeToken) return;
           setUser(res.data);
           await persistSession(activeToken, res.data, onboardingSkipped, true);
         })
         .catch(async (err) => {
           const status = err?.response?.status;
           if (status === 401 || status === 403) {
-            await clearSession();
+            if (getApiAuthToken() === activeToken) await clearSession();
           } else if (status === 429) {
             // Rate limited — keep cache; try again after TTL
             if (__DEV__) {
@@ -217,7 +247,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await setOnboardingSkipped(userId);
       if (token && user) {
         const existing = await readSessionCache();
-        await writeSessionCache({
+        await saveSession({
           token,
           user,
           onboardingSkipped: true,
@@ -278,7 +308,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userId = getUserId(newUser);
     const skipped = userId ? await getOnboardingSkipped(userId) : false;
     setOnboardingDismissed(skipped);
-    await writeSessionCache({
+    await saveSession({
       token: newToken,
       user: newUser,
       onboardingSkipped: skipped,
@@ -288,6 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // 4. Logout — clear session first so we don't sit on a blank transition
   const logout = React.useCallback(() => {
+    const oldToken = getApiAuthToken();
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
@@ -299,20 +330,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.log('Logout navigation failed', e);
     }
 
-    // Best-effort cleanup in the background
-    void (async () => {
-      try {
-        await api.post('/auth/logout');
-      } catch (e) {
-        console.log('Server logout failed; clearing local session anyway', e);
-      }
-
-      try {
-        await clearSessionCache();
-      } catch (e) {
-        console.log('Failed to clear local session storage', e);
-      }
-    })();
+    // The phone is clean at once; the server may take its time.
+    clearSessionCache().catch((e) =>
+      console.log('Failed to clear local session storage', e),
+    );
+    if (oldToken) void endLogin(oldToken);
   }, [router]);
 
   // Register the logout function with the API interceptor
@@ -320,21 +342,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setupAuthInterceptor(logout);
   }, [logout]);
 
+  const updateUser = React.useCallback(async (profile: User) => {
+    // The person may have logged out while this was on its way.
+    if (!profile || !token || getApiAuthToken() !== token) return;
+    setUser(profile);
+    await saveSession({
+      token,
+      user: profile,
+      onboardingSkipped: onboardingDismissed,
+    });
+  }, [token, onboardingDismissed]);
+
   const refreshUser = React.useCallback(async () => {
     try {
       const res = await api.get('/auth/me');
-      if (res.data && token) {
-        setUser(res.data);
-        await writeSessionCache({
-          token,
-          user: res.data,
-          onboardingSkipped: onboardingDismissed,
-        });
-      }
+      await updateUser(res.data);
     } catch (e) {
       console.log('Failed to refresh user', e);
     }
-  }, [token, onboardingDismissed]);
+  }, [updateUser]);
 
   const value = React.useMemo(() => ({
     user,
@@ -345,8 +371,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     login,
     logout,
     refreshUser,
+    updateUser,
     dismissOnboarding,
-  }), [user, token, isLoading, onboardingCheckDone, needsOnboarding, login, logout, refreshUser, dismissOnboarding]);
+  }), [user, token, isLoading, onboardingCheckDone, needsOnboarding, login, logout, refreshUser, updateUser, dismissOnboarding]);
 
   return (
     <AuthContext.Provider value={value}>

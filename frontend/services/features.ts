@@ -1,0 +1,34 @@
+import api from "./api";
+
+export type ServerFeatures = { notifications: boolean; whatsapp: boolean };
+
+const NONE: ServerFeatures = { notifications: false, whatsapp: false };
+
+let known: ServerFeatures | null = null;
+let asking: Promise<ServerFeatures> | null = null;
+
+async function ask(): Promise<ServerFeatures> {
+  try {
+    const { data } = await api.get("/shops/config", { silent: true });
+    // The older server has no such field.
+    known = {
+      notifications: data?.features?.notifications === true,
+      whatsapp: data?.features?.whatsapp === true,
+    };
+    return known;
+  } catch {
+    return NONE;
+  } finally {
+    asking = null;
+  }
+}
+
+/**
+ * What the server can do. Asked once per start of the app; after a failed
+ * request the next call asks again.
+ */
+export async function getServerFeatures(): Promise<ServerFeatures> {
+  if (known) return known;
+  if (!asking) asking = ask();
+  return asking;
+}

@@ -24,6 +24,7 @@ import {
   View,
 } from "react-native";
 import { FadeInView } from "../../components/AnimatedViews";
+import { OwnerNotificationCard } from "../../components/notifications/NotificationCards";
 import {
   OWNER_ACTION_COLORS,
   OwnerCard,
@@ -306,6 +307,8 @@ export default function DashboardScreen() {
             shop.rating > 0 ? <OwnerRatingBadge rating={shop.rating} /> : null
           }
         />
+
+        <OwnerNotificationCard />
 
         <View>
           <OwnerSectionHeader title="Quick Actions" />

@@ -2,6 +2,14 @@ import axios, { InternalAxiosRequestConfig } from "axios";
 import * as SecureStore from "expo-secure-store";
 import { Alert, Platform } from "react-native";
 
+declare module "axios" {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  export interface AxiosRequestConfig<D = any, P = any> {
+    /** Work in the background: no message when the server does not answer. */
+    silent?: boolean;
+  }
+}
+
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 const DEFAULT_TIMEOUT_MS = 10000;
 const PAYMENT_TIMEOUT_MS = 45000;
@@ -25,8 +33,11 @@ let logoutCallback: (() => void) | null = null;
 /** Single-flight gate so parallel 401s don't spam Session Expired alerts. */
 let handlingUnauthorized = false;
 let timeoutShown = false;
-/** Avoid SecureStore on every request — major startup/API latency win. */
-let memoryToken: string | null = null;
+/**
+ * Avoid SecureStore on every request — major startup/API latency win.
+ * undefined: not read from the phone yet, null: nobody is logged in.
+ */
+let memoryToken: string | null | undefined;
 
 export const setupAuthInterceptor = (callback: () => void) => {
   logoutCallback = callback;
@@ -40,6 +51,9 @@ export const resetUnauthorizedGate = () => {
 export const setApiAuthToken = (token: string | null) => {
   memoryToken = token;
 };
+
+/** The login in use right now. */
+export const getApiAuthToken = () => memoryToken ?? null;
 
 const isPublicAuthUrl = (url = "") =>
   /\/auth\/(send-otp|verify-otp|logout)/i.test(url);
@@ -74,18 +88,18 @@ api.interceptors.request.use(
     else if (url.includes("/payments/")) config.timeout = PAYMENT_TIMEOUT_MS;
     else config.timeout = DEFAULT_TIMEOUT_MS;
 
-    let token = memoryToken;
-    if (!token) {
-      if (Platform.OS === "web") {
-        token = localStorage.getItem("token");
-      } else {
-        token = await SecureStore.getItemAsync("token");
-      }
-      if (token) memoryToken = token;
+    if (memoryToken === undefined) {
+      const stored =
+        Platform.OS === "web"
+          ? localStorage.getItem("token")
+          : await SecureStore.getItemAsync("token");
+      // Somebody may have logged in or out while it was being read.
+      if (memoryToken === undefined) memoryToken = stored;
     }
 
-    if (token) {
-      config.headers.set("Authorization", `Bearer ${token}`);
+    // The logout request brings the login that it ends.
+    if (memoryToken && !config.headers.has("Authorization")) {
+      config.headers.set("Authorization", `Bearer ${memoryToken}`);
     }
     return config;
   },
@@ -98,7 +112,12 @@ api.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url || "";
 
-    if (status === 401 && !isPublicAuthUrl(url)) {
+    // A late answer to an earlier login says nothing about the one in use.
+    const usedLogin =
+      Boolean(memoryToken) &&
+      error.config?.headers?.Authorization === `Bearer ${memoryToken}`;
+
+    if (status === 401 && usedLogin && !isPublicAuthUrl(url)) {
       if (!handlingUnauthorized) {
         handlingUnauthorized = true;
         try {
@@ -118,7 +137,8 @@ api.interceptors.response.use(
     if (
       error.code === "ECONNABORTED" &&
       !handlingUnauthorized &&
-      !timeoutShown
+      !timeoutShown &&
+      !error.config?.silent
     ) {
       timeoutShown = true;
       const closed = () => {

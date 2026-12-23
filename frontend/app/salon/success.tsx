@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FadeInView } from "../../components/AnimatedViews";
 import { BookingActionRow } from "../../components/BookingActionRow";
 import { BookingTicket } from "../../components/BookingTicket";
+import { CustomerNotificationCard } from "../../components/notifications/NotificationCards";
 import { useAuth } from "../../context/AuthContext";
 import { useBooking } from "../../context/BookingContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -260,6 +261,8 @@ export default function BookingSuccessScreen() {
                 />
               )}
             </View>
+
+            <CustomerNotificationCard pending={isPending} />
 
             <Text style={[styles.section, { color: colors.text }]}>
               Booking details

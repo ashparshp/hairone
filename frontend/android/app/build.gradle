@@ -93,7 +93,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0.0"
+        versionName "1.1.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -179,4 +179,10 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+}
+
+// google-services.json comes from the Firebase project and turns push notifications on.
+// Without the file the app still builds and runs, only without push.
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
 }

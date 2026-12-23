@@ -30,6 +30,9 @@ export interface User {
   avatar?: string;
   walletBalance?: number;
   isFlagged?: boolean;
+  /** Missing on a server without notifications. */
+  whatsappUpdates?: boolean;
+  haircutReminders?: boolean;
 }
 
 export interface Service {

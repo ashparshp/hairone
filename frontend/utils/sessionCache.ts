@@ -35,7 +35,21 @@ export function shouldRefreshSession(session: SessionCache | null): boolean {
   return Date.now() - session.refreshedAt > SESSION_REFRESH_TTL_MS;
 }
 
-export async function writeSessionCache(session: SessionCache): Promise<void> {
+let lastChange: Promise<void> = Promise.resolve();
+
+/** One change after the other: a logout must never wipe the login after it. */
+function inOrder(change: () => Promise<void>): Promise<void> {
+  const done = lastChange.then(change);
+  lastChange = done.catch(() => {});
+  return done;
+}
+
+export const writeSessionCache = (session: SessionCache) =>
+  inOrder(() => writeSession(session));
+
+export const clearSessionCache = () => inOrder(clearSession);
+
+async function writeSession(session: SessionCache): Promise<void> {
   const raw = JSON.stringify(session);
   if (Platform.OS === "web") {
     localStorage.setItem(SESSION_KEY, raw);
@@ -51,7 +65,7 @@ export async function writeSessionCache(session: SessionCache): Promise<void> {
   ]);
 }
 
-export async function clearSessionCache(): Promise<void> {
+async function clearSession(): Promise<void> {
   if (Platform.OS === "web") {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem("token");
