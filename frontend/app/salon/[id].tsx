@@ -7,6 +7,8 @@ import { useToast } from '../../context/ToastContext';
 import { useTheme } from '../../context/ThemeContext'; 
 import { SlideInView } from '../../components/AnimatedViews'; 
 import { UserAvatar } from '../../components/UserAvatar';
+import { BookingDayRow } from '../../components/BookingDayRow';
+import { BookingTimeGrid } from '../../components/BookingTimeGrid';
 import { RemoteImage } from '../../components/RemoteImage';
 import { ShopDetailTabSkeleton } from '../../components/ShopDetailSkeleton';
 import api, { getShopReviews } from '../../services/api';
@@ -24,8 +26,9 @@ import {
 import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatLocalDate } from '../../utils/date';
-import { formatBookingDay } from '../../utils/bookingDisplay';
+import { formatLocalDate, listDays } from '../../utils/date';
+import { formatBookingDay, parseDay } from '../../utils/bookingDisplay';
+import { isTimeStillOpen } from '../../utils/shop';
 import { getBookingId } from '../../utils/ticket';
 import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
 import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
@@ -95,21 +98,10 @@ export default function ShopDetailsScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  const isSlotValid = useCallback((time: string) => {
-    if (!shop) return true;
-    const today = new Date();
-    const isToday = selectedDate.getDate() === today.getDate() &&
-                    selectedDate.getMonth() === today.getMonth() &&
-                    selectedDate.getFullYear() === today.getFullYear();
-    if (!isToday) return true;
-    const [hours, minutes] = time.split(':').map(Number);
-    const slotDate = new Date(selectedDate);
-    slotDate.setHours(hours, minutes, 0, 0);
-    const minNotice = shop.minBookingNotice || 0;
-    const buffer = shop.bufferTime || 0;
-    const cutoff = new Date(currentTime.getTime() + (minNotice + buffer) * 60000);
-    return slotDate > cutoff;
-  }, [shop, selectedDate, currentTime]);
+  const isSlotValid = useCallback(
+    (time: string) => !shop || isTimeStillOpen(shop, formatLocalDate(selectedDate), time, currentTime.getTime()),
+    [shop, selectedDate, currentTime],
+  );
 
   // Android back goes one step back instead of leaving the booking.
   useFocusEffect(
@@ -1051,24 +1043,12 @@ export default function ShopDetailsScreen() {
             </ScrollView>
 
             <Text style={[styles.sectionTitle, {color: colors.textMuted}]}>Select Date</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{marginBottom: 24}}>
-                {[0,1,2,3,4,5,6].map(days => {
-                    const d = new Date();
-                    d.setDate(d.getDate() + days);
-                    const dateKey = formatLocalDate(d);
-                    const isSelected = dateKey === formatLocalDate(selectedDate);
-                    return (
-                        <TouchableOpacity 
-                            key={days} 
-                            style={[styles.dateChip, {backgroundColor: colors.card, borderColor: colors.border}, isSelected && {backgroundColor: colors.tint, borderColor: colors.tint}]}
-                            onPress={() => { setSelectedDate(d); setSelectedTime(null); }}
-                        >
-                            <Text style={[styles.dayText, {color: colors.textMuted}, isSelected && {color: 'black'}]}>{d.toLocaleDateString('en-US', {weekday: 'short'})}</Text>
-                            <Text style={[styles.dateText, {color: colors.text}, isSelected && {color: 'black'}]}>{d.getDate()}</Text>
-                        </TouchableOpacity>
-                    );
-                })}
-            </ScrollView>
+            <BookingDayRow
+                style={{marginBottom: 24}}
+                days={listDays(formatLocalDate(currentTime), 7)}
+                selected={formatLocalDate(selectedDate)}
+                onSelect={(day) => { setSelectedDate(parseDay(day)!); setSelectedTime(null); }}
+            />
 
             <Text style={[styles.sectionTitle, {color: colors.textMuted}]}>Booking Option</Text>
             {shop?.blockCustomBookings ? (
@@ -1120,17 +1100,11 @@ export default function ShopDetailsScreen() {
                     {loadingSlots ? (
                         <ActivityIndicator color={colors.tint} />
                     ) : (
-                        <View style={styles.slotsGrid}>
-                            {slots.filter(isSlotValid).map((time, i) => (
-                                <TouchableOpacity 
-                                key={i} 
-                                style={[styles.slotChip, {backgroundColor: colors.card, borderColor: colors.border}, selectedTime === time && {backgroundColor: colors.tint, borderColor: colors.tint}]}
-                                onPress={() => setSelectedTime(time)}
-                                >
-                                    <Text style={[styles.slotText, {color: colors.text}, selectedTime === time && {color: 'black', fontWeight: 'bold'}]}>{time}</Text>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
+                        <BookingTimeGrid
+                            times={slots.filter(isSlotValid)}
+                            selected={selectedTime}
+                            onSelect={setSelectedTime}
+                        />
                     )}
                 </>
             )}
@@ -1610,12 +1584,6 @@ const styles = StyleSheet.create({
   barberChip: { width: 100, padding: 12, borderRadius: 12, marginRight: 12, alignItems: 'center', borderWidth: 1 },
   avatarCircle: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   barberName: { fontSize: 12, fontWeight: '600' },
-  dateChip: { width: 60, height: 70, borderRadius: 12, marginRight: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  dayText: { fontSize: 12, textTransform: 'uppercase' },
-  dateText: { fontSize: 20, fontWeight: 'bold', marginTop: 4 },
-  slotsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  slotChip: { width: '30%', paddingVertical: 12, borderRadius: 8, alignItems: 'center', borderWidth: 1 },
-  slotText: { fontSize: 14, fontWeight: '500' },
   divider: { height: 1, marginVertical: 16 },
   footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 18, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },

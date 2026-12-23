@@ -1,4 +1,5 @@
-import { User } from "../types";
+import { Shop, User } from "../types";
+import { indiaMoment, indiaToday } from "./date";
 
 /** Normalize `user.myShopId` whether it is a string or populated `{ _id }`. */
 export function getMyShopId(
@@ -22,3 +23,18 @@ export function getTargetShopId(
   }
   return getMyShopId(user);
 }
+
+/**
+ * Salons want some notice, and the clock moves on while a screen is open. The
+ * server already leaves out what is too soon, so only today needs a look.
+ */
+export const isTimeStillOpen = (
+  shop: Pick<Shop, "minBookingNotice" | "bufferTime">,
+  date: string,
+  time: string,
+  now: number,
+): boolean => {
+  if (date !== indiaToday(now)) return true;
+  const notice = (shop.minBookingNotice || 0) + (shop.bufferTime || 0);
+  return indiaMoment(date, time) > now + notice * 60000;
+};

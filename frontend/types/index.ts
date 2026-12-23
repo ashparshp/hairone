@@ -57,12 +57,18 @@ export interface Shop {
   rating: number;
   services: Service[];
   combos?: Combo[];
+  bufferTime?: number;
+  minBookingNotice?: number;
+  maxBookingNotice?: number;
+  autoApproveBookings?: boolean;
+  blockCustomBookings?: boolean;
 }
 
 export interface Barber {
   _id: string;
   name: string;
   avatar?: string;
+  isAvailable?: boolean;
   startHour: string;
   endHour: string;
   breaks?: { startTime: string; endTime: string; title: string }[];
@@ -95,5 +101,6 @@ export interface Booking {
     | "missed"
     | "blocked";
   bookingKey?: string;
+  rescheduleUntil?: string;
   createdAt?: string;
 }

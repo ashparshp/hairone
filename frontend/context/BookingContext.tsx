@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
+import { AppState } from 'react-native';
 import { Booking } from '../types';
 import api from '../services/api';
 import { useAuth } from './AuthContext';
@@ -51,6 +52,22 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     fetchBookings();
   }, [user?._id, user?.role]);
 
+  // Anything may have changed while the app was in the background. "inactive"
+  // alone is only a glance at the notifications.
+  useEffect(() => {
+    if (!userId) return;
+    let wasAway = false;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') wasAway = true;
+      if (state !== 'active' || !wasAway) return;
+      wasAway = false;
+      fetchBookings();
+      refreshUser();
+    });
+    return () => subscription.remove();
+  }, [userId, fetchBookings, refreshUser]);
+
+  /** Throws when it did not work, so the open window can say why. */
   const cancelBooking = async (id: string) => {
     try {
       const res = await api.put(`/bookings/${id}/cancel`);
@@ -74,8 +91,6 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       fetchBookings();
     } catch (e: any) {
       if (__DEV__) console.log("Cancellation Error:", e);
-      const msg = e.response?.data?.message || "Could not cancel booking. Please try again.";
-      showToast(msg, 'error');
       throw e;
     }
   };

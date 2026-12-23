@@ -1,6 +1,6 @@
-import { CheckCircle, ChevronRight, Clock, MapPin, Phone, QrCode, Star, X } from 'lucide-react-native';
+import { CalendarClock, CheckCircle, ChevronRight, Clock, MapPin, Phone, QrCode, Star, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, RefreshControl } from 'react-native';
+import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useBooking } from '../../context/BookingContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -9,13 +9,16 @@ import { FadeInView } from '../../components/AnimatedViews';
 import { BookingAction, BookingActionRow } from '../../components/BookingActionRow';
 import { BookingTicket } from '../../components/BookingTicket';
 import { TicketModal } from '../../components/TicketModal';
-import { formatLocalDate } from '../../utils/date';
+import { indiaMoment } from '../../utils/date';
 import { rememberShopCover } from '../../utils/shopImageCache';
 import { createReview } from '../../services/api';
 import { openDirections } from '../../utils/bookingActions';
+import { useNow } from '../../utils/useNow';
+import { describeProblem } from '../../utils/useRequest';
 import {
   BookingLike,
   byStartTime,
+  canChangeTime,
   formatBookingDay,
   formatPastStatus,
   formatPayment,
@@ -37,6 +40,7 @@ export default function BookingsScreen() {
   const [loaded, setLoaded] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const now = useNow();
   
   // Refresh when focused
   useFocusEffect(
@@ -63,6 +67,8 @@ export default function BookingsScreen() {
   const [rating, setRating] = useState(0);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+  // Shown inside the open window; a toast would be hidden behind it.
+  const [windowError, setWindowError] = useState('');
   
   const [cancelData, setCancelData] = useState({
     title: '',
@@ -88,11 +94,13 @@ export default function BookingsScreen() {
     setSelectedBooking(booking);
     setRating(0);
     setReviewComment('');
+    setWindowError('');
     setReviewModalVisible(true);
   };
 
   const submitReview = async () => {
-    if (rating === 0) return showToast('Please select a rating', 'error');
+    if (rating === 0) return setWindowError('Please choose a rating');
+    setWindowError('');
     setSubmittingReview(true);
     try {
         await createReview({
@@ -104,7 +112,7 @@ export default function BookingsScreen() {
         if(fetchBookings) fetchBookings(); // Refresh to hide Rate button
         showToast('Thanks for your feedback!', 'success');
     } catch (error: any) {
-        showToast(error.response?.data?.error || 'Failed to submit review', 'error');
+        setWindowError(error.response?.data?.error || describeProblem(error));
     } finally {
         setSubmittingReview(false);
     }
@@ -113,45 +121,6 @@ export default function BookingsScreen() {
   const openTicket = (booking: any) => {
     setSelectedBooking(booking);
     setTicketModalVisible(true);
-  };
-
-  // --- HELPER: Date Parsing ---
-  const parseBookingDateTime = (dateStr: string, timeStr: string) => {
-    try {
-        const dateParts = dateStr.split('-');
-        const year = parseInt(dateParts[0], 10);
-        const month = parseInt(dateParts[1], 10) - 1;
-        const day = parseInt(dateParts[2], 10);
-        const bookingDate = new Date(year, month, day);
-
-        const cleanTimeStr = timeStr.replace(/Next Slot|Today,|In \d+ mins/gi, '').trim();
-        const twentyFourHour = cleanTimeStr.match(/^(\d{1,2}):(\d{2})$/);
-        if (twentyFourHour) {
-          bookingDate.setHours(parseInt(twentyFourHour[1], 10), parseInt(twentyFourHour[2], 10), 0, 0);
-          return bookingDate;
-        }
-
-        const timeMatch = cleanTimeStr.match(/(\d+):(\d+)\s?(AM|PM)/i);
-        
-        if (timeMatch) {
-            let hours = parseInt(timeMatch[1]);
-            const minutes = parseInt(timeMatch[2]);
-            const ampm = timeMatch[3].toUpperCase();
-            if (ampm === 'PM' && hours < 12) hours += 12;
-            if (ampm === 'AM' && hours === 12) hours = 0;
-            bookingDate.setHours(hours, minutes, 0, 0);
-        } else {
-            const now = new Date();
-            const localDateStr = formatLocalDate(now);
-
-            if (dateStr === localDateStr) {
-               return new Date(now.getTime() + 60 * 60 * 1000); 
-            }
-        }
-        return bookingDate;
-    } catch (e) {
-        return new Date(); 
-    }
   };
 
   const getCancelCreditPreview = (booking: any) => {
@@ -169,14 +138,15 @@ export default function BookingsScreen() {
 
   // --- CANCELLATION LOGIC ---
   const initiateCancel = (booking: any) => {
-    const bookingDateTime = parseBookingDateTime(booking.date, booking.startTime);
-    const hoursUntil = (bookingDateTime.getTime() - Date.now()) / (1000 * 60 * 60);
-    const isLate = hoursUntil < 2;
+    const hoursUntil = (indiaMoment(booking.date, booking.startTime) - Date.now()) / (1000 * 60 * 60);
+    // Until the salon has accepted, cancelling is never late.
+    const isLate = booking.status !== 'pending' && hoursUntil < 2;
     const rawCredit = getCancelCreditPreview(booking);
     // Match server: no wallet credit inside the 2-hour late window.
     const creditAmount = isLate ? 0 : rawCredit;
 
     setSelectedBooking(booking);
+    setWindowError('');
     setCancelData({
         title: isLate ? "Late cancellation" : "Cancel booking",
         message: isLate
@@ -195,13 +165,34 @@ export default function BookingsScreen() {
 
   const confirmCancel = async () => {
       if (!selectedBooking || cancelling) return;
+      setWindowError('');
       setCancelling(true);
       try {
         await cancelBooking(selectedBooking._id || selectedBooking.id);
         setCancelModalVisible(false);
+      } catch (error) {
+        setWindowError(describeProblem(error));
       } finally {
         setCancelling(false);
       }
+  };
+
+  const closeCancel = () => {
+    if (!cancelling) setCancelModalVisible(false);
+  };
+
+  const closeReview = () => {
+    if (!submittingReview) setReviewModalVisible(false);
+  };
+
+  const openChangeTime = (booking: any) => {
+    setCancelModalVisible(false);
+    // Coming back, this visit is still the open one.
+    setOpenId(idOf(booking));
+    router.push({
+      pathname: '/salon/reschedule',
+      params: { bookingId: idOf(booking) },
+    } as any);
   };
 
   const handleRebook = (booking: any) => {
@@ -321,13 +312,25 @@ export default function BookingsScreen() {
           <BookingActionRow actions={actions} />
         </View>
         {!isCheckedIn && (
-          <TouchableOpacity
-            style={styles.cancelLink}
-            onPress={() => initiateCancel(booking)}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.linkText, { color: colors.textMuted }]}>Cancel this booking</Text>
-          </TouchableOpacity>
+          <View style={styles.changeRow}>
+            {canChangeTime(booking, now) && (
+              <TouchableOpacity
+                style={[styles.changeBtn, cardColors]}
+                onPress={() => openChangeTime(booking)}
+                accessibilityRole="button"
+              >
+                <CalendarClock size={16} color={colors.text} />
+                <Text style={[styles.linkText, { color: colors.text }]}>Change time</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.cancelLink}
+              onPress={() => initiateCancel(booking)}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.linkText, { color: colors.textMuted }]}>Cancel this booking</Text>
+            </TouchableOpacity>
+          </View>
         )}
       </FadeInView>
     );
@@ -448,7 +451,7 @@ export default function BookingsScreen() {
     />
 
     {/* --- 2. CUSTOM ALERT MODAL (CANCEL) --- */}
-    <Modal visible={cancelModalVisible} transparent animationType="fade">
+    <Modal visible={cancelModalVisible} transparent animationType="fade" onRequestClose={closeCancel}>
         <View style={styles.modalOverlay}>
             <View style={[styles.alertContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
                 <Text style={[styles.heading2, { textAlign: 'center', color: colors.text}]}>{cancelData.title}</Text>
@@ -464,14 +467,25 @@ export default function BookingsScreen() {
                 </View>
                 )}
 
+                {windowError ? (
+                    <Text style={[styles.windowError, { color: colors.statusDanger, textAlign: 'center' }]} accessibilityRole="alert">{windowError}</Text>
+                ) : null}
+
                 <View style={{flexDirection: 'row', gap: 12, width: '100%'}}>
-                    <TouchableOpacity style={[styles.alertBtnSecondary, {backgroundColor: colors.surfaceStrong}]} onPress={() => setCancelModalVisible(false)}>
+                    <TouchableOpacity
+                      style={[styles.alertBtnSecondary, {backgroundColor: colors.surfaceStrong}]}
+                      onPress={closeCancel}
+                      disabled={cancelling}
+                      accessibilityRole="button"
+                    >
                         <Text style={{color: colors.text, fontWeight: '600'}}>Keep</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.alertBtnDestructive, { backgroundColor: colors.statusDanger, opacity: cancelling ? 0.6 : 1 }]}
                       onPress={confirmCancel}
                       disabled={cancelling}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel booking"
                     >
                         {cancelling ? (
                           <ActivityIndicator color={colors.actionOnDanger} />
@@ -480,22 +494,53 @@ export default function BookingsScreen() {
                         )}
                     </TouchableOpacity>
                 </View>
+
+                {selectedBooking && canChangeTime(selectedBooking, now) && (
+                    <TouchableOpacity
+                      style={[styles.link, styles.changeInstead]}
+                      onPress={() => openChangeTime(selectedBooking)}
+                      disabled={cancelling}
+                      accessibilityRole="button"
+                    >
+                        <Text style={[styles.linkText, { color: colors.text }]}>Change the time instead</Text>
+                    </TouchableOpacity>
+                )}
             </View>
         </View>
     </Modal>
 
     {/* --- 3. REVIEW MODAL --- */}
-    <Modal visible={reviewModalVisible} transparent animationType="fade">
-       <View style={styles.modalOverlay}>
+    <Modal visible={reviewModalVisible} transparent animationType="fade" onRequestClose={closeReview}>
+       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+       <ScrollView
+          style={styles.reviewScroll}
+          contentContainerStyle={styles.reviewScrollContent}
+          keyboardShouldPersistTaps="handled"
+       >
           <View style={[styles.modalContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
              <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center', marginBottom: 20}}>
                 <Text style={[styles.heading2, {color: colors.text}]}>Rate Experience</Text>
-                <TouchableOpacity onPress={() => setReviewModalVisible(false)}><X size={24} color={colors.text} /></TouchableOpacity>
+                <TouchableOpacity
+                   style={styles.closeBtn}
+                   onPress={closeReview}
+                   disabled={submittingReview}
+                   accessibilityRole="button"
+                   accessibilityLabel="Close"
+                >
+                   <X size={24} color={colors.text} />
+                </TouchableOpacity>
              </View>
-             <Text style={{color: colors.textMuted, marginBottom: 20}}>Rate your experience at {selectedBooking?.barberId?.name}</Text>
-             <View style={{flexDirection: 'row', justifyContent: 'center', marginBottom: 24, gap: 10}}>
+             <Text style={{color: colors.textMuted, marginBottom: 20}}>Rate your experience at {getShop(selectedBooking).name || 'the salon'}</Text>
+             <View style={{flexDirection: 'row', justifyContent: 'center', marginBottom: 24}}>
                 {[1,2,3,4,5].map(star => (
-                   <TouchableOpacity key={star} onPress={() => setRating(star)}>
+                   <TouchableOpacity
+                      key={star}
+                      style={styles.star}
+                      onPress={() => { setRating(star); setWindowError(''); }}
+                      accessibilityRole="button"
+                      accessibilityLabel={star === 1 ? '1 star' : `${star} stars`}
+                      accessibilityState={{ selected: star === rating }}
+                   >
                       <Star size={32} color={star <= rating ? colors.tint : (theme === 'dark' ? '#334155' : '#cbd5e1')} fill={star <= rating ? colors.tint : 'transparent'} />
                    </TouchableOpacity>
                 ))}
@@ -511,11 +556,16 @@ export default function BookingsScreen() {
                 onChangeText={setReviewComment}
              />
 
-             <TouchableOpacity style={[styles.submitBtn, {backgroundColor: colors.buttonBackground, opacity: submittingReview ? 0.7 : 1}]} onPress={submitReview} disabled={submittingReview}>
+             {windowError ? (
+                <Text style={[styles.windowError, { color: colors.statusDanger }]} accessibilityRole="alert">{windowError}</Text>
+             ) : null}
+
+             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Submit Review" style={[styles.submitBtn, {backgroundColor: colors.buttonBackground, opacity: submittingReview ? 0.7 : 1}]} onPress={submitReview} disabled={submittingReview}>
                 {submittingReview ? <ActivityIndicator color={colors.buttonText} /> : <Text style={{color: colors.buttonText, fontWeight: 'bold'}}>Submit Review</Text>}
              </TouchableOpacity>
           </View>
-       </View>
+       </ScrollView>
+       </KeyboardAvoidingView>
     </Modal>
     </>
   );
@@ -535,7 +585,11 @@ const styles = StyleSheet.create({
   mainBtn: { minHeight: 50, borderRadius: 14, paddingHorizontal: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   ticketBtn: { marginTop: 16 },
   mainBtnText: { fontSize: 16, fontWeight: '700' },
-  cancelLink: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, marginTop: -4, marginBottom: 12 },
+  // Side by side, or below each other when the phone uses large text.
+  changeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, marginHorizontal: 20, marginBottom: 12 },
+  changeBtn: { flexGrow: 1, minHeight: 44, borderRadius: 14, borderWidth: 1, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  cancelLink: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  changeInstead: { marginTop: 8, marginBottom: -8, paddingHorizontal: 16 },
   link: { minHeight: 44, justifyContent: 'center' },
   linkText: { fontSize: 14, fontWeight: '600' },
   underline: { textDecorationLine: 'underline' },
@@ -549,6 +603,12 @@ const styles = StyleSheet.create({
   emptyText: { textAlign: 'center', marginTop: 4, marginBottom: 16 },
   errorBox: { paddingHorizontal: 20, marginBottom: 12 },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: 24 },
+  reviewScroll: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)' },
+  reviewScrollContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  windowError: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
+  // Keeps the cross in the corner while its touch area is 44 wide.
+  closeBtn: { width: 44, height: 44, margin: -10, alignItems: 'center', justifyContent: 'center' },
+  star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   modalContent: { padding: 24, borderRadius: 16, borderWidth: 1, width: '100%' },
   submitBtn: { padding: 16, borderRadius: 12, alignItems: 'center', width: '100%' },
   alertContent: { padding: 24, borderRadius: 24, alignItems: 'center', borderWidth: 1 },

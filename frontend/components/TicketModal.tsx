@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Modal,
   ScrollView,
@@ -11,7 +11,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Share2, X } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
-import { useToast } from "../context/ToastContext";
 import {
   BookingLike,
   formatBookingDay,
@@ -35,7 +34,7 @@ const DASHES = Array.from({ length: 60 }, (_, i) => i);
 /** Full-screen ticket. The paper stays white in both themes for scanning. */
 export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
   const { colors, theme } = useTheme();
-  const { showToast } = useToast();
+  const [shareFailed, setShareFailed] = useState(false);
   const insets = useSafeAreaInsets();
 
   if (!booking) return null;
@@ -47,6 +46,7 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
   const pin = (booking.bookingKey || "").toString().trim();
 
   const sharePin = async () => {
+    setShareFailed(false);
     try {
       await Share.share({
         message: [
@@ -56,7 +56,7 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
         ].join("\n"),
       });
     } catch {
-      showToast("Could not share PIN", "error");
+      setShareFailed(true);
     }
   };
 
@@ -145,6 +145,11 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
               </Text>
             </TouchableOpacity>
           )}
+          {shareFailed && (
+            <Text style={[styles.shareError, { color: colors.statusDanger }]}>
+              Could not share the PIN
+            </Text>
+          )}
         </ScrollView>
       </View>
     </Modal>
@@ -226,4 +231,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   shareText: { fontSize: 16, fontWeight: "600" },
+  shareError: { fontSize: 14, textAlign: "center" },
 });
