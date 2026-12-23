@@ -15,6 +15,7 @@ export type BookingLike = {
   totalPrice?: number;
   walletCreditApplied?: number;
   amountDue?: number;
+  walletCreditIssued?: number;
   paymentMethod?: string;
   razorpayPaymentId?: string;
   paymentOrderId?: string;
@@ -125,7 +126,10 @@ export const formatPayment = (booking: BookingLike) => {
 };
 
 export const formatPastStatus = (booking: BookingLike) => {
-  if (booking.status === "cancelled") return "cancelled";
+  if (booking.status === "cancelled") {
+    const back = booking.walletCreditIssued || 0;
+    return back > 0 ? `cancelled, ${formatMoney(back)} credited` : "cancelled";
+  }
   if (booking.status === "no-show" || booking.status === "missed") {
     return "missed";
   }

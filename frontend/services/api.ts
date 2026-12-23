@@ -133,12 +133,14 @@ api.interceptors.response.use(
       }
     }
 
-    // Several requests often time out together; one message is enough.
+    // Several requests often time out together; one message is enough. The
+    // booking screen explains a slow payment itself.
     if (
       error.code === "ECONNABORTED" &&
       !handlingUnauthorized &&
       !timeoutShown &&
-      !error.config?.silent
+      !error.config?.silent &&
+      !url.includes("/payments/")
     ) {
       timeoutShown = true;
       const closed = () => {

@@ -9,6 +9,7 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
+import { usePaymentRecovery } from "../hooks/usePaymentRecovery";
 import { checkForAppUpdate } from "../utils/updates";
 
 SplashScreen.preventAutoHideAsync();
@@ -16,6 +17,7 @@ SplashScreen.preventAutoHideAsync();
 function AppContent() {
   const { isLoading } = useAuth();
   const { theme, colors } = useTheme();
+  usePaymentRecovery();
 
   useEffect(() => {
     if (

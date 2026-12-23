@@ -94,7 +94,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
 
       timeoutRef.current = setTimeout(() => {
         hideToast();
-      }, 2800);
+      }, Math.max(2800, msg.length * 65)); // long messages need time to read
     },
     [hideToast, opacity, translateY],
   );

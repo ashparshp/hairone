@@ -13,15 +13,13 @@ import { RemoteImage } from '../../components/RemoteImage';
 import { ShopDetailTabSkeleton } from '../../components/ShopDetailSkeleton';
 import api, { getShopReviews } from '../../services/api';
 import { openRazorpayCheckout } from '../../services/razorpay';
-import {
-  createBookingPaymentOrder,
-  resumePendingPayment,
-  verifyBookingPaymentWithRecovery,
-} from '../../services/payments';
+import { checkPayment, createBookingPaymentOrder, PaymentOutcome } from '../../services/payments';
 import {
   clearPendingPayment,
   getPendingPayment,
+  PendingPayment,
   savePendingPayment,
+  setCheckoutOpen,
 } from '../../services/pendingPayment';
 import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
@@ -32,6 +30,13 @@ import { isTimeStillOpen } from '../../utils/shop';
 import { getBookingId } from '../../utils/ticket';
 import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
 import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
+
+const NOT_CONFIRMED = 'We are confirming your payment. Please do not pay again. Check Bookings in a minute: money you paid becomes a booking or account credit.';
+
+const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
+const bookedText = (booking: any, detail = '') =>
+  (booking?.status === 'pending' ? 'Request sent to the salon' : 'Booking confirmed') + detail;
 
 const money = (n: number) => `₹${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
@@ -90,8 +95,11 @@ export default function ShopDetailsScreen() {
   const [cashLimits, setCashLimits] = useState({ limit: 5, used: 0, remaining: 5 });
   const [cashLimitsError, setCashLimitsError] = useState(false);
   const [useWalletCredit, setUseWalletCredit] = useState(true);
+  // Stays above the button, because a toast is gone too soon for news about money.
+  const [payNotice, setPayNotice] = useState<string | null>(null);
 
   const isDark = theme === 'dark';
+  const userId = user?._id;
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 30000);
@@ -126,104 +134,6 @@ export default function ShopDetailsScreen() {
     fetchConfig();
   }, [id]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const shopId = String(id || "");
-    if (!shopId) return;
-
-    const resume = async () => {
-      const pending = await getPendingPayment();
-      if (cancelled || !pending || pending.shopId !== shopId) return;
-
-      try {
-        // If checkout returned payment ids before a crash, finish verify/recovery.
-        if (pending.razorpayPaymentId && pending.razorpaySignature) {
-          try {
-            const verifyResponse = await verifyBookingPaymentWithRecovery({
-              paymentOrderId: pending.paymentOrderId,
-              razorpayOrderId: pending.razorpayOrderId,
-              razorpayPaymentId: pending.razorpayPaymentId,
-              razorpaySignature: pending.razorpaySignature,
-            });
-            if (cancelled) return;
-            await clearPendingPayment();
-            const bookingId =
-              getBookingId(verifyResponse.booking) ||
-              verifyResponse.bookingId ||
-              verifyResponse.paymentOrder?.bookingId ||
-              null;
-            await refreshUser();
-            showToast("Payment confirmed", "success");
-            if (bookingId) {
-              router.replace({
-                pathname: "/salon/success",
-                params: { bookingId },
-              } as any);
-            }
-            return;
-          } catch (verifyErr: any) {
-            const msg =
-              verifyErr?.response?.data?.message ||
-              verifyErr?.message ||
-              "";
-            if (msg.includes("credited to your account")) {
-              if (cancelled) return;
-              await clearPendingPayment();
-              await refreshUser();
-              showToast(msg, "success");
-              return;
-            }
-            // Fall through to status poll
-          }
-        }
-
-        const paymentOrder = await resumePendingPayment(pending.paymentOrderId);
-        if (cancelled || !paymentOrder) return;
-
-        if (paymentOrder.status === "paid") {
-          await clearPendingPayment();
-          await refreshUser();
-          showToast("Payment confirmed", "success");
-          if (paymentOrder.bookingId) {
-            router.replace({
-              pathname: "/salon/success",
-              params: { bookingId: paymentOrder.bookingId },
-            } as any);
-          }
-          return;
-        }
-
-        if (
-          paymentOrder.status === "failed" &&
-          paymentOrder.failureReason?.includes("credited")
-        ) {
-          await clearPendingPayment();
-          await refreshUser();
-          showToast(paymentOrder.failureReason, "success");
-          return;
-        }
-
-        if (
-          paymentOrder.status === "created" ||
-          paymentOrder.status === "processing"
-        ) {
-          showToast("Complete your payment", "info");
-          return;
-        }
-
-        // expired / failed without credit
-        await clearPendingPayment();
-      } catch {
-        // Keep pending; user can retry booking/checkout
-      }
-    };
-
-    resume();
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
   const fetchConfig = async () => {
      try {
          const res = await api.get('/shops/config');
@@ -255,14 +165,26 @@ export default function ShopDetailsScreen() {
       setCashLimitsError(false);
       api.get(`/bookings/limits?date=${dateStr}`).then((res) => {
         setCashLimits(res.data);
-        if (res.data.remaining <= 0 && paymentMethod === 'cash' && config.onlinePaymentsEnabled) {
-          setPaymentMethod('online');
-        }
       }).catch(() => {
         setCashLimitsError(true);
       });
     }
   }, [step, user, selectedDate]);
+
+  useEffect(() => {
+    // A salon may have cancelled a visit since, which changes the credit. During an
+    // unfinished payment the server keeps its credit aside, so the balance looks too low.
+    if (step !== 3 || !userId) return;
+    getPendingPayment(userId).then((pending) => {
+      if (!pending) refreshUser();
+    });
+  }, [step, userId, refreshUser]);
+
+  useEffect(() => {
+    if (step === 3 && cashLimits.remaining <= 0 && !cashLimitsError && config.onlinePaymentsEnabled) {
+      setPaymentMethod('online');
+    }
+  }, [step, cashLimits.remaining, cashLimitsError, config.onlinePaymentsEnabled]);
 
   useEffect(() => {
     // "Earliest" follows the clock. A time the customer picked stays until it has passed.
@@ -362,11 +284,13 @@ export default function ShopDetailsScreen() {
   }, 0);
 
   const walletBalance = user?.walletBalance || 0;
-  const discountedTotal = calculateTotal() * (1 - config.userDiscountRate / 100);
+  // Rounded to the paisa like on the server, so the button shows what is charged.
+  const discount = Math.floor(Math.round(calculateTotal() * 100) * config.userDiscountRate / 100 + 0.5) / 100;
+  const discountedTotal = roundMoney(calculateTotal() - discount);
   const walletCreditPreview = useWalletCredit
     ? Math.min(walletBalance, discountedTotal)
     : 0;
-  const amountDuePreview = Math.max(0, discountedTotal - walletCreditPreview);
+  const amountDuePreview = roundMoney(Math.max(0, discountedTotal - walletCreditPreview));
   const requiresPayment = amountDuePreview > 0;
   const cashAllowed = cashLimitsError || cashLimits.remaining > 0;
   const canPay = !requiresPayment || cashAllowed || config.onlinePaymentsEnabled;
@@ -422,6 +346,45 @@ export default function ShopDetailsScreen() {
       return ids.map(id => shop.services.find((s:any) => s._id === id)).filter(Boolean);
   };
 
+  const showBooking = (bookingId: string | null) => {
+    if (fetchBookings) fetchBookings();
+    if (bookingId) {
+      router.replace({ pathname: "/salon/success", params: { bookingId } } as any);
+      return;
+    }
+    const homeRoute =
+      user?.role === 'owner'
+        ? '/(tabs)/dashboard'
+        : user?.role === 'admin'
+          ? '/admin/(tabs)'
+          : '/(tabs)/bookings';
+    router.replace(homeRoute as any);
+  };
+
+  /** Tells the person how a payment ended. False if nothing was paid. */
+  const finishPayment = async (pending: PendingPayment, outcome: PaymentOutcome, paidText: string) => {
+    if (outcome.state === 'unpaid') {
+      setPayNotice(null);
+      return false;
+    }
+    if (outcome.state === 'unknown') {
+      setPayNotice(NOT_CONFIRMED);
+      return true;
+    }
+    await clearPendingPayment(user!._id, pending.paymentOrderId);
+    await refreshUser();
+    if (outcome.state === 'returned') {
+      setPayNotice(outcome.message);
+      setStep(2);
+      showToast(outcome.message, 'info');
+      return true;
+    }
+    setPayNotice(null);
+    showToast(paidText, 'success');
+    showBooking(outcome.bookingId);
+    return true;
+  };
+
   const handleBook = async () => {
     if (!user) return showToast("Please log in to book", "error");
     if (user.isFlagged) {
@@ -454,6 +417,7 @@ export default function ShopDetailsScreen() {
 
     submitLockRef.current = true;
     setIsSubmitting(true);
+    setCheckoutOpen(true);
     try {
         let confirmedBookingId: string | null = null;
 
@@ -461,15 +425,23 @@ export default function ShopDetailsScreen() {
             if (config.onlinePaymentsEnabled && config.razorpayKeyId) {
                 const orderResponse = await createBookingPaymentOrder(bookingPayload);
                 if (!orderResponse.walletOnly) {
-                    throw new Error('Unexpected payment required');
+                    // The credit is set aside for this order now, so the balance would say 0.
+                    if (token) login(token, { ...user, walletBalance: orderResponse.summary.walletCreditApplied || 0 });
+                    await savePendingPayment(user._id, {
+                      paymentOrderId: orderResponse.paymentOrder.id,
+                      razorpayOrderId: orderResponse.checkout.orderId,
+                      shopId: String(shop._id),
+                      createdAt: Date.now(),
+                    });
+                    showToast("Your credit has changed. Please check the amount.", "info");
+                    return;
                 }
-                await clearPendingPayment();
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
                 showToast(
-                  orderResponse.summary.walletCreditApplied
-                    ? `Booking confirmed — ₹${orderResponse.summary.walletCreditApplied.toFixed(2)} account credit used`
-                    : "Booking confirmed!",
+                  bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
+                    ? ` — ${money(orderResponse.summary.walletCreditApplied)} account credit used`
+                    : ''),
                   "success",
                 );
             } else {
@@ -480,9 +452,9 @@ export default function ShopDetailsScreen() {
                 confirmedBookingId = getBookingId(res.data);
                 await refreshUser();
                 showToast(
-                  walletCreditPreview > 0
-                    ? `Booking confirmed — ₹${walletCreditPreview.toFixed(2)} account credit used`
-                    : "Booking confirmed!",
+                  bookedText(res.data, walletCreditPreview > 0
+                    ? ` — ${money(walletCreditPreview)} account credit used`
+                    : ''),
                   "success",
                 );
             }
@@ -492,83 +464,74 @@ export default function ShopDetailsScreen() {
                 return;
             }
             if (amountDuePreview > 0 && amountDuePreview < 1) {
-                showToast("Remaining amount is below ₹1. Use more account credit or pay fully online.", "error");
+                showToast("Less than ₹1 is left to pay. Turn off account credit or pay at the salon.", "info");
+                return;
+            }
+
+            const earlier = await getPendingPayment(user._id);
+            if (earlier) {
+                const outcome = await checkPayment(earlier);
+                if (await finishPayment(earlier, outcome, "Your earlier payment went through")) return;
+            } else if (payNotice === NOT_CONFIRMED) {
+                // It was settled while this page was open, so look before paying again.
+                setPayNotice(null);
+                await refreshUser();
                 return;
             }
 
             const orderResponse = await createBookingPaymentOrder(bookingPayload);
 
             if (orderResponse.walletOnly) {
-                await clearPendingPayment();
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
                 showToast(
-                  orderResponse.summary.walletCreditApplied
-                    ? `Booking confirmed — ₹${orderResponse.summary.walletCreditApplied.toFixed(2)} account credit used`
-                    : "Booking confirmed!",
+                  bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
+                    ? ` — ${money(orderResponse.summary.walletCreditApplied)} account credit used`
+                    : ''),
                   "success",
                 );
             } else {
                 const { paymentOrder, checkout, summary } = orderResponse;
 
-                await savePendingPayment({
-                  paymentOrderId: paymentOrder!.id,
-                  razorpayOrderId: checkout!.orderId || paymentOrder!.razorpayOrderId,
+                const pending: PendingPayment = {
+                  paymentOrderId: paymentOrder.id,
+                  razorpayOrderId: checkout.orderId,
                   shopId: String(shop._id),
                   createdAt: Date.now(),
-                });
+                };
+                await savePendingPayment(user._id, pending);
 
-                const paymentResult = await openRazorpayCheckout({
-                    keyId: checkout!.keyId || config.razorpayKeyId,
-                    orderId: checkout!.orderId,
-                    amountPaise: checkout!.amountPaise,
-                    currency: checkout!.currency,
-                    referenceId: checkout!.referenceId,
-                    name: 'HairOne',
-                    description: `${summary!.shopName} · ${checkout!.referenceId}`,
-                    prefill: {
-                        name: user?.name || undefined,
-                        contact: user?.phone || undefined,
-                        email: user?.email || undefined,
-                    },
-                });
-
-                if (paymentResult.razorpay_order_id !== checkout!.orderId) {
-                    throw new Error('Payment order mismatch');
+                try {
+                    const result = await openRazorpayCheckout({
+                        keyId: checkout.keyId || config.razorpayKeyId,
+                        orderId: checkout.orderId,
+                        amountPaise: checkout.amountPaise,
+                        currency: checkout.currency,
+                        referenceId: checkout.referenceId,
+                        name: 'HairOne',
+                        description: `${summary.shopName} · ${checkout.referenceId}`,
+                        prefill: {
+                            name: user?.name || undefined,
+                            contact: user?.phone || undefined,
+                            email: user?.email || undefined,
+                        },
+                    });
+                    pending.razorpayPaymentId = result.razorpay_payment_id;
+                    pending.razorpaySignature = result.razorpay_signature;
+                    await savePendingPayment(user._id, pending);
+                } catch (e) {
+                    // Closed or failed. Money can still have moved, so ask below.
+                    if (__DEV__) console.log("Checkout ended without a payment", e);
                 }
 
-                await savePendingPayment({
-                  paymentOrderId: paymentOrder!.id,
-                  razorpayOrderId: paymentResult.razorpay_order_id,
-                  shopId: String(shop._id),
-                  createdAt: Date.now(),
-                  razorpayPaymentId: paymentResult.razorpay_payment_id,
-                  razorpaySignature: paymentResult.razorpay_signature,
-                });
-
-                const verifyResponse = await verifyBookingPaymentWithRecovery({
-                    paymentOrderId: paymentOrder!.id,
-                    razorpayOrderId: paymentResult.razorpay_order_id,
-                    razorpayPaymentId: paymentResult.razorpay_payment_id,
-                    razorpaySignature: paymentResult.razorpay_signature,
-                });
-
-                await clearPendingPayment();
-
-                confirmedBookingId =
-                  getBookingId(verifyResponse.booking) ||
-                  verifyResponse.bookingId ||
-                  verifyResponse.paymentOrder?.bookingId ||
-                  null;
-
-                await refreshUser();
-                const paidViaRazorpay = summary!.amountDue ?? summary!.finalPrice;
-                showToast(
-                  summary!.walletCreditApplied
-                    ? `Paid ₹${paidViaRazorpay.toFixed(2)} online + ₹${summary!.walletCreditApplied.toFixed(2)} credit — booking confirmed!`
-                    : `Paid ₹${summary!.finalPrice.toFixed(2)} — booking confirmed!`,
-                  "success",
-                );
+                setPayNotice("Checking your payment. Please keep the app open.");
+                const outcome = await checkPayment(pending, { maxAttempts: pending.razorpayPaymentId ? 4 : 2 });
+                const paidOnline = money(summary.amountDue ?? summary.finalPrice);
+                const settled = await finishPayment(pending, outcome, summary.walletCreditApplied
+                  ? `Paid ${paidOnline} online and ${money(summary.walletCreditApplied)} from account credit`
+                  : `Paid ${paidOnline} online`);
+                if (!settled) showToast("Payment not completed. Nothing is booked yet.", "info");
+                return;
             }
         } else {
             const res = await api.post('/bookings', {
@@ -577,49 +540,24 @@ export default function ShopDetailsScreen() {
             });
             confirmedBookingId = getBookingId(res.data);
             await refreshUser();
-            const cashDue = amountDuePreview;
             showToast(
-              walletCreditPreview > 0
-                ? `Booking confirmed — pay ₹${cashDue.toFixed(2)} at salon (₹${walletCreditPreview.toFixed(2)} credit applied)`
-                : "Booking Confirmed!",
+              bookedText(res.data, walletCreditPreview > 0
+                ? ` — pay ${money(amountDuePreview)} at the salon (${money(walletCreditPreview)} credit used)`
+                : ''),
               "success",
             );
         }
 
-        if (fetchBookings) fetchBookings();
-
-        if (confirmedBookingId) {
-          router.replace({
-            pathname: "/salon/success",
-            params: { bookingId: confirmedBookingId },
-          } as any);
-          return;
-        }
-
-        const homeRoute =
-          user?.role === 'owner'
-            ? '/(tabs)/dashboard'
-            : user?.role === 'admin'
-              ? '/admin/(tabs)'
-              : '/(tabs)/bookings';
-        router.replace(homeRoute as any);
+        showBooking(confirmedBookingId);
     } catch (e: any) {
-        console.log("Booking Error:", e);
-        const serverMsg = e.response?.data?.message || e.message || "Booking failed";
-        if (serverMsg.includes('credited to your account')) {
-            await clearPendingPayment();
-            await refreshUser();
-            showToast(serverMsg, "success");
-            return;
-        }
-        const msg = e?.message === 'Payment cancelled'
-            ? 'Payment cancelled'
-            : serverMsg;
-        if (e?.message === 'Payment cancelled') {
-            await clearPendingPayment();
-        }
-        showToast(msg, "error");
+        if (__DEV__) console.log("Booking Error:", e);
+        showToast(
+          e.response?.data?.message ||
+            (e.response ? "Something went wrong. Please try again." : "Could not reach HairOne. Please check your internet and try again."),
+          "error",
+        );
     } finally {
+        setCheckoutOpen(false);
         submitLockRef.current = false;
         setIsSubmitting(false);
     }
@@ -1174,7 +1112,7 @@ export default function ShopDetailsScreen() {
                     {config.userDiscountRate > 0 && (
                         <View style={styles.receiptRowBetween}>
                             <Text style={{color: '#10b981', fontSize: 13}}>Discount ({config.userDiscountRate}%)</Text>
-                            <Text style={{color: '#10b981', fontSize: 13}}>- {money((calculateTotal() * (config.userDiscountRate / 100)))}</Text>
+                            <Text style={{color: '#10b981', fontSize: 13}}>- {money(discount)}</Text>
                         </View>
                     )}
                     {walletBalance > 0 && (
@@ -1285,6 +1223,8 @@ export default function ShopDetailsScreen() {
                 {usesPrepaid
                   ? 'Cancel at least 2 hours before your visit to get prepaid money back as account credit. After that, or if you miss the visit, you may not get it back.'
                   : 'Plans changed? Please cancel at least 2 hours before your visit.'}
+                {shop?.autoApproveBookings === false
+                  && ` The salon has to accept this booking first.${usesPrepaid ? ' If it does not, you get your money back as account credit.' : ''}`}
             </Text>
 
          </ScrollView>
@@ -1296,6 +1236,11 @@ export default function ShopDetailsScreen() {
             style={[styles.footer, {backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom, 16) + 4}]}
             onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
           >
+             {payNotice && (
+                <Text style={[styles.payNotice, {color: colors.text, backgroundColor: colors.surfaceSoft}]} accessibilityLiveRegion="polite">
+                    {payNotice}
+                </Text>
+             )}
              {step < 3 ? (
                 <View style={styles.footerRow}>
                     <View style={{flex: 1}}>
@@ -1307,7 +1252,10 @@ export default function ShopDetailsScreen() {
                     <TouchableOpacity
                       style={[styles.nextBtn, {backgroundColor: colors.buttonBackground}, (step === 2 && (!selectedTime || loadingSlots)) && {opacity: 0.4}]}
                       disabled={step === 2 && (!selectedTime || loadingSlots)}
-                      onPress={() => setStep(step + 1)}
+                      onPress={() => {
+                        if (payNotice !== NOT_CONFIRMED) setPayNotice(null);
+                        setStep(step + 1);
+                      }}
                       accessibilityRole="button"
                     >
                         <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>Continue</Text>
@@ -1339,7 +1287,7 @@ export default function ShopDetailsScreen() {
                         {isSubmitting
                           ? <ActivityIndicator color={colors.buttonText}/>
                           : <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>
-                              {!canPay ? 'Monthly limit reached' : requiresPayment && paymentMethod === 'online' ? `Pay ${money(amountDuePreview)} and book` : 'Confirm booking'}
+                              {!canPay ? 'Monthly limit reached' : requiresPayment && paymentMethod === 'online' ? payNotice === NOT_CONFIRMED ? 'Check payment again' : `Pay ${money(amountDuePreview)} and book` : 'Confirm booking'}
                             </Text>}
                     </TouchableOpacity>
                 </>
@@ -1565,6 +1513,7 @@ const styles = StyleSheet.create({
   soonTag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   soonText: { fontSize: 12, fontWeight: '600' },
   policy: { fontSize: 13, lineHeight: 19, marginTop: 16, paddingHorizontal: 4 },
+  payNotice: { fontSize: 13, lineHeight: 18, padding: 12, borderRadius: 12, overflow: 'hidden', marginBottom: 14 },
   radioCircle: {
     width: 22,
     height: 22,

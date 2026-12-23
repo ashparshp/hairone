@@ -1,8 +1,9 @@
 import api from "./api";
+import { PendingPayment } from "./pendingPayment";
+import { getBookingId } from "../utils/ticket";
 import {
   BookingPaymentOrderResponse,
   GetPaymentOrderResponse,
-  PaymentOrderDto,
   RazorpayCheckoutResult,
   VerifyBookingPaymentResponse,
 } from "../types/payment";
@@ -53,87 +54,89 @@ export const verifyBookingPayment = async (input: {
   return response.data;
 };
 
-export const verifyBookingPaymentWithRecovery = async (
-  input: {
-    paymentOrderId: string;
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    razorpaySignature: string;
-  },
-  { maxAttempts = 3 } = {},
-): Promise<VerifyBookingPaymentResponse> => {
-  let lastError: unknown;
+export type PaymentOutcome =
+  | { state: "booked"; bookingId: string | null }
+  | { state: "returned"; message: string } // as account credit or a refund
+  | { state: "unpaid"; final: boolean }
+  | { state: "unknown" };
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+const isReturned = (reason?: string | null): reason is string =>
+  /credited|refunded/.test(reason || "");
+
+const returned = (reason: string): PaymentOutcome => ({
+  state: "returned",
+  message: reason.replace(
+    /^booking_failed:\s*/,
+    "This time is no longer available. ",
+  ),
+});
+
+const checkOnce = async (pending: PendingPayment): Promise<PaymentOutcome> => {
+  const { paymentOrderId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = pending;
+  const hasProof = Boolean(razorpayPaymentId && razorpaySignature);
+
+  if (razorpayPaymentId && razorpaySignature) {
     try {
-      return await verifyBookingPayment(input);
-    } catch (error) {
-      lastError = error;
-      if (attempt < maxAttempts) {
-        await sleep(1500 * attempt);
-      }
+      const res = await verifyBookingPayment({
+        paymentOrderId,
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+      });
+      return {
+        state: "booked",
+        bookingId:
+          getBookingId(res.booking) ||
+          res.bookingId ||
+          res.paymentOrder?.bookingId ||
+          null,
+      };
+    } catch (error: any) {
+      const message = error?.response?.data?.message || "";
+      if (isReturned(message)) return returned(message);
+      if (!error?.response) return { state: "unknown" };
+      // The order itself may still know how the payment ended.
     }
   }
 
-  for (let poll = 0; poll < 5; poll += 1) {
-    await sleep(2000);
-    try {
-      const { paymentOrder } = await getPaymentOrder(input.paymentOrderId);
-      if (paymentOrder?.status === "paid" && paymentOrder?.bookingId) {
-        return {
-          message: "Payment already confirmed",
-          paymentOrder,
-          bookingId: paymentOrder.bookingId,
-          duplicate: true,
-        };
-      }
-      if (
-        paymentOrder?.status === "failed" &&
-        paymentOrder?.failureReason?.includes("credited")
-      ) {
-        throw new Error(paymentOrder.failureReason);
-      }
-    } catch (pollError) {
-      if (
-        pollError instanceof Error &&
-        pollError.message.includes("credited")
-      ) {
-        throw pollError;
-      }
-      lastError = pollError;
+  try {
+    const { paymentOrder } = await getPaymentOrder(paymentOrderId);
+    if (paymentOrder.status === "paid") {
+      return { state: "booked", bookingId: paymentOrder.bookingId };
     }
+    if (paymentOrder.status === "failed" && isReturned(paymentOrder.failureReason)) {
+      return returned(paymentOrder.failureReason);
+    }
+    if (hasProof || paymentOrder.status === "processing") {
+      return { state: "unknown" };
+    }
+    return { state: "unpaid", final: paymentOrder.status !== "created" };
+  } catch (error: any) {
+    return error?.response?.status === 404
+      ? { state: "unpaid", final: true }
+      : { state: "unknown" };
   }
-
-  throw lastError;
 };
 
-/** Poll payment order status a few times (e.g. resume after app restart). */
-export const resumePendingPayment = async (
-  paymentOrderId: string,
-  { maxAttempts = 5 } = {},
-): Promise<PaymentOrderDto | null> => {
-  let last: PaymentOrderDto | null = null;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      const { paymentOrder } = await getPaymentOrder(paymentOrderId);
-      last = paymentOrder ?? null;
-      if (
-        paymentOrder?.status === "paid" ||
-        paymentOrder?.status === "failed" ||
-        paymentOrder?.status === "expired"
-      ) {
-        return paymentOrder;
-      }
-    } catch {
-      // keep polling
-    }
-    if (attempt < maxAttempts) {
-      await sleep(1500 * attempt);
-    }
+/**
+ * Finds out how a payment ended. "unknown" means the person may have paid, so
+ * they must not be asked to pay again.
+ */
+export const checkPayment = async (
+  pending: PendingPayment,
+  { maxAttempts = 1 } = {},
+): Promise<PaymentOutcome> => {
+  const giveUpAt = Date.now() + 20000;
+  let outcome = await checkOnce(pending);
+  for (
+    let attempt = 1;
+    attempt < maxAttempts && outcome.state === "unknown" && Date.now() < giveUpAt;
+    attempt += 1
+  ) {
+    await sleep(1500 * attempt);
+    outcome = await checkOnce(pending);
   }
-
-  return last;
+  return outcome;
 };
 
 export type { RazorpayCheckoutResult };
