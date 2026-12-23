@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { Booking } from '../types';
 import api from '../services/api';
 import { useAuth } from './AuthContext';
@@ -19,23 +19,28 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   const [myBookings, setMyBookings] = useState<Booking[]>([]);
   const [bookingsError, setBookingsError] = useState<string | null>(null);
 
-  const fetchBookings = async () => {
-    if (!user?._id) return;
+  const userId = user?._id;
+  const role = user?.role;
+
+  // Screens load again whenever this function changes, so it must stay the
+  // same until someone else logs in.
+  const fetchBookings = useCallback(async () => {
+    if (!userId) return;
     // Customer booking list is only for end-users
-    if (user.role === 'owner' || user.role === 'admin') {
+    if (role === 'owner' || role === 'admin') {
       setMyBookings([]);
       setBookingsError(null);
       return;
     }
     try {
-      const res = await api.get(`/bookings/user/${user._id}`);
+      const res = await api.get(`/bookings/user/${userId}`);
       setMyBookings(res.data || []);
       setBookingsError(null);
     } catch (e) {
       if (__DEV__) console.log("Error fetching bookings", e);
       setBookingsError("Could not load bookings. Pull to refresh.");
     }
-  };
+  }, [userId, role]);
 
   useEffect(() => {
     if (!user) {
