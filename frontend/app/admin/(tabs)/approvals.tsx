@@ -191,9 +191,12 @@ export default function AdminRequests() {
                       >
                         {status?.label || item.applicationStatus}
                       </Text>
-                      <Text style={[styles.date, { color: colors.textMuted }]}>
-                        {formatDate(item.applicationReviewedAt)}
-                      </Text>
+                      {/* A suspended shop keeps the date it was approved. */}
+                      {item.applicationStatus === "suspended" ? null : (
+                        <Text style={[styles.date, { color: colors.textMuted }]}>
+                          {formatDate(item.applicationReviewedAt)}
+                        </Text>
+                      )}
                     </View>
                   }
                 />

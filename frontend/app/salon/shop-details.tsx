@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  ScrollView,
   Switch
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,10 +16,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { RemoteImage } from '../../components/RemoteImage';
 import api from '../../services/api';
+import { readBookingRules } from '../../utils/input';
 import { getMyShopId } from '../../utils/shop';
 import { MapPin, Save, Store, Camera, Image as ImageIcon } from 'lucide-react-native';
 import {
   OwnerCard,
+  OwnerFailed,
+  OwnerFormScroll,
+  OwnerLocationNote,
   OwnerScreen,
   OwnerScreenHeader,
   OwnerSectionHeader,
@@ -30,7 +33,7 @@ import {
 export default function ShopDetailsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
 
   const [shop, setShop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -65,7 +68,7 @@ export default function ShopDetailsScreen() {
       const s = res.data.shop;
       setShop(s);
       setShopName(s.name || '');
-      setAddress(s.address);
+      setAddress(s.address || '');
       if (s.coordinates && s.coordinates.lat) {
           setCoords(s.coordinates);
       }
@@ -80,7 +83,6 @@ export default function ShopDetailsScreen() {
       setBlockCustomBookings(s.blockCustomBookings || false);
     } catch (e) {
       console.log(e);
-      Alert.alert("Error", "Failed to load shop details");
     } finally {
       setLoading(false);
     }
@@ -103,6 +105,9 @@ export default function ShopDetailsScreen() {
       if (!shopName.trim()) return Alert.alert("Required", "Shop Name cannot be empty");
       if (!address.trim()) return Alert.alert("Required", "Address cannot be empty");
 
+      const rules = readBookingRules(bufferTime, minNotice, maxNotice);
+      if (!rules) return Alert.alert("Check the rules", "Enter the scheduling rules as whole numbers");
+
       setSavingShop(true);
 
       try {
@@ -112,9 +117,9 @@ export default function ShopDetailsScreen() {
           formData.append('type', shopType);
 
           // Scheduling
-          formData.append('bufferTime', bufferTime);
-          formData.append('minBookingNotice', minNotice);
-          formData.append('maxBookingNotice', maxNotice);
+          formData.append('bufferTime', String(rules.bufferTime));
+          formData.append('minBookingNotice', String(rules.minBookingNotice));
+          formData.append('maxBookingNotice', String(rules.maxBookingNotice));
           // @ts-ignore
           formData.append('autoApproveBookings', autoApprove);
           // @ts-ignore
@@ -165,15 +170,12 @@ export default function ShopDetailsScreen() {
           const { latitude, longitude } = location.coords;
           setCoords({ lat: latitude, lng: longitude });
 
-          // Reverse Geocode
-          const geocode = await Location.reverseGeocodeAsync({ latitude, longitude });
-          if (geocode.length > 0) {
-              const g = geocode[0];
-              const newAddr = `${g.street || ''} ${g.city || ''}, ${g.region || ''} ${g.postalCode || ''}`.trim();
-              setAddress(newAddr);
-          } else {
-              Alert.alert("Notice", "Location found but address lookup failed.");
-          }
+          // An address that was typed is better than the one looked up.
+          if (address.trim()) return;
+          const [g] = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
+          const found = [g?.street, g?.city, g?.region, g?.postalCode].filter(Boolean).join(', ');
+          if (found) setAddress((current) => (current.trim() ? current : found));
+          else Alert.alert("Location found", "Please type the address.");
       } catch (e) {
           console.log(e);
           Alert.alert("Error", "Could not fetch location.");
@@ -190,14 +192,29 @@ export default function ShopDetailsScreen() {
     );
   }
 
+  if (!shop) {
+    return (
+      <OwnerScreen>
+        <OwnerScreenHeader title="Shop Details" onBack={() => router.back()} />
+        <OwnerFailed
+          title="Your shop details did not load"
+          onRetry={() => { setLoading(true); fetchShop(); }}
+        />
+      </OwnerScreen>
+    );
+  }
+
+  const located = !coords
+    ? 'none'
+    : coords.lat === shop.coordinates?.lat && coords.lng === shop.coordinates?.lng
+      ? 'saved'
+      : 'found';
+
   return (
     <OwnerScreen>
       <OwnerScreenHeader title="Shop Details" subtitle="Profile & scheduling" onBack={() => router.back()} />
 
-      <ScrollView
-        contentContainerStyle={[ownerStyles.screenPadding, { paddingTop: 0, gap: 24 }]}
-        showsVerticalScrollIndicator={false}
-      >
+      <OwnerFormScroll contentContainerStyle={[ownerStyles.screenPadding, { paddingTop: 0, gap: 24 }]}>
 
         <View>
         <OwnerSectionHeader title="Shop profile" />
@@ -255,6 +272,7 @@ export default function ShopDetailsScreen() {
                     <MapPin size={14} color={colors.text} />
                     <Text style={{color: colors.text, fontWeight: '700', fontSize: 12}}>Use GPS location</Text>
                 </TouchableOpacity>
+                <OwnerLocationNote state={located} />
 
                 {/* Shop Type */}
                 <Text style={[styles.label, {marginTop: 8, color: colors.textMuted}]}>Shop Type</Text>
@@ -335,6 +353,7 @@ export default function ShopDetailsScreen() {
                         <Text style={[styles.helperText, {color: colors.textMuted}]}>If off, bookings are pending</Text>
                     </View>
                     <Switch
+                        accessibilityLabel="Auto approve"
                         value={autoApprove}
                         onValueChange={setAutoApprove}
                         trackColor={{false: colors.border, true: colors.tint}}
@@ -350,6 +369,7 @@ export default function ShopDetailsScreen() {
                         <Text style={[styles.helperText, {color: colors.textMuted}]}>Only allow Earliest Available</Text>
                     </View>
                     <Switch
+                        accessibilityLabel="Block custom bookings"
                         value={blockCustomBookings}
                         onValueChange={setBlockCustomBookings}
                         trackColor={{false: colors.border, true: colors.tint}}
@@ -369,7 +389,7 @@ export default function ShopDetailsScreen() {
         </OwnerCard>
         </View>
 
-      </ScrollView>
+      </OwnerFormScroll>
     </OwnerScreen>
   );
 }

@@ -36,6 +36,7 @@ import {
   formatServices,
   getPrice,
 } from "../../../utils/bookingDisplay";
+import { parseDay } from "../../../utils/date";
 
 const FIRST_ROWS = 10;
 
@@ -193,8 +194,8 @@ function Summary({
   );
   const cashHeld = share - (isPayout ? item.amount : -item.amount);
 
-  const start = formatDate(item.dateRange?.start);
-  const end = formatDate(item.dateRange?.end);
+  const start = formatDate(parseDay(item.dateRange?.start));
+  const end = formatDate(parseDay(item.dateRange?.end));
 
   return (
     <>

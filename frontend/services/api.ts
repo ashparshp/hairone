@@ -24,6 +24,7 @@ const api = axios.create({
 let logoutCallback: (() => void) | null = null;
 /** Single-flight gate so parallel 401s don't spam Session Expired alerts. */
 let handlingUnauthorized = false;
+let timeoutShown = false;
 /** Avoid SecureStore on every request — major startup/API latency win. */
 let memoryToken: string | null = null;
 
@@ -113,10 +114,21 @@ api.interceptors.response.use(
       }
     }
 
-    if (error.code === "ECONNABORTED" && !handlingUnauthorized) {
+    // Several requests often time out together; one message is enough.
+    if (
+      error.code === "ECONNABORTED" &&
+      !handlingUnauthorized &&
+      !timeoutShown
+    ) {
+      timeoutShown = true;
+      const closed = () => {
+        timeoutShown = false;
+      };
       Alert.alert(
         "Connection Timeout",
         "The server is taking too long to respond.",
+        [{ text: "OK", onPress: closed }],
+        { onDismiss: closed },
       );
     }
 

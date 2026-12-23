@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, RefreshControl, Modal, TextInput, Alert, KeyboardAvoidingView, ScrollView, Platform, SectionList, Linking
+  View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, RefreshControl, Modal, TextInput, Alert, KeyboardAvoidingView, ScrollView, Platform, SectionList, Linking, AppState
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -10,6 +10,7 @@ import { FadeInView } from '../../components/AnimatedViews';
 import {
   OwnerActionButton,
   OwnerCard,
+  OwnerFailed,
   OwnerFilterChip,
   OwnerScreen,
   OwnerScreenHeader,
@@ -18,7 +19,10 @@ import {
 } from '../../components/owner/OwnerUI';
 import api from '../../services/api';
 import { Check, Clock, Plus, User, X, Calendar as CalendarIcon, Phone } from 'lucide-react-native';
-import { formatLocalDate } from '../../utils/date';
+import { getAmountDue, getPrice, isActiveBooking } from '../../utils/bookingDisplay';
+import { formatLocalDate, getIndiaDay, parseDay } from '../../utils/date';
+import { parsePrice, parseWhole } from '../../utils/input';
+import { formatMoney } from '../../utils/money';
 import { getMyShopId } from '../../utils/shop';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Spacing } from '../../constants/Spacing';
@@ -30,25 +34,45 @@ const FILTER_LABELS: Record<string, string> = {
   custom: 'Custom',
 };
 
+const getToday = () => parseDay(getIndiaDay()) || new Date();
+
+/** What the salon still has to take, or that it is paid. */
+const getPriceLabel = (item: any) => {
+  if (!(getPrice(item) > 0)) return null;
+  if (item.type === 'walk-in' || item.type === 'blocked' || !isActiveBooking(item)) {
+    return { text: formatMoney(getPrice(item)), paid: item.status === 'completed' };
+  }
+  const due = getAmountDue(item);
+  if (!(due > 0)) return { text: 'Paid with credit', paid: true };
+  const online = (item.paymentMethod || '').toUpperCase() === 'ONLINE' || Boolean(item.razorpayPaymentId);
+  return online
+    ? { text: 'Paid online', paid: true }
+    : { text: `Collect ${formatMoney(due)}`, paid: false };
+};
+
 export default function ShopScheduleScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const { showToast } = useToast();
+  const shopId = getMyShopId(user);
 
-  const [bookings, setBookings] = useState([]);
-  const [barbers, setBarbers] = useState([]);
+  const [bookings, setBookings] = useState<any[]>([]);
+  // null until they are loaded.
+  const [barbers, setBarbers] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const [activeFilter, setActiveFilter] = useState('today');
-  const [startDate, setStartDate] = useState(new Date());
-  const [endDate, setEndDate] = useState(new Date());
+  const [startDate, setStartDate] = useState(getToday);
+  const [endDate, setEndDate] = useState(getToday);
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
 
   const [showModal, setShowModal] = useState(false);
-  const [blockDate, setBlockDate] = useState(() => formatLocalDate(new Date()));
+  const [blockDate, setBlockDate] = useState(() => getIndiaDay());
   const [blockTime, setBlockTime] = useState('');
   const [showBlockPicker, setShowBlockPicker] = useState(false);
   const [blockDuration, setBlockDuration] = useState('30');
@@ -67,59 +91,123 @@ export default function ShopScheduleScreen() {
   // The booking the PIN window is open for, so a late reply lands in the right place.
   const pinFor = useRef<string | null>(null);
 
-  const todayStr = formatLocalDate(new Date());
+  const todayStr = getIndiaDay();
 
-  const fetchSchedule = async () => {
-    const shopId = getMyShopId(user);
-    if (!shopId) return;
+  // Counts the requests, so a slow answer never replaces a newer one.
+  const latest = useRef(0);
+
+  const fetchSchedule = useCallback(async () => {
+    if (!shopId) {
+      setLoading(false);
+      return;
+    }
+    const request = ++latest.current;
 
     try {
       const params = new URLSearchParams();
+      const today = getIndiaDay();
 
       if (activeFilter === 'today') {
-        params.append('date', todayStr);
+        params.append('date', today);
       } else if (activeFilter === 'upcoming') {
-        params.append('startDate', todayStr);
+        params.append('startDate', today);
       } else if (activeFilter === 'history') {
-        const past = new Date();
-        past.setDate(past.getDate() - 30);
-        params.append('startDate', formatLocalDate(past));
-        params.append('endDate', formatLocalDate(new Date()));
+        params.append('startDate', getIndiaDay(-30));
+        params.append('endDate', today);
       } else if (activeFilter === 'custom') {
         params.append('startDate', formatLocalDate(startDate));
         params.append('endDate', formatLocalDate(endDate));
       }
 
-      // @ts-ignore
       const res = await api.get(`/bookings/shop/${shopId}?${params.toString()}`);
-      setBookings(res.data);
-
-      // @ts-ignore
-      const shopRes = await api.get(`/shops/${shopId}`);
-      setBarbers(shopRes.data.barbers);
-      if (shopRes.data.barbers.length > 0 && !selectedBarberId) {
-          setSelectedBarberId(shopRes.data.barbers[0]._id);
-      }
+      if (request !== latest.current) return;
+      setBookings(res.data || []);
+      setHasMore(res.headers?.['x-has-more'] === 'true');
+      setFailed(false);
     } catch (e) {
       console.log(e);
-      showToast("Failed to fetch schedule", "error");
-    } finally {
+      if (request === latest.current) setFailed(true);
+    }
+    if (request === latest.current) {
       setLoading(false);
       setRefreshing(false);
     }
+  }, [shopId, activeFilter, startDate, endDate]);
+
+  const fetchBarbers = useCallback(async () => {
+    if (!shopId) return;
+    try {
+      const res = await api.get(`/shops/${shopId}`);
+      const team: any[] = res.data.barbers || [];
+      setBarbers(team);
+      setSelectedBarberId((current) =>
+        team.some((b) => b._id === current) ? current : team[0]?._id || '',
+      );
+    } catch (e) {
+      console.log(e);
+    }
+  }, [shopId]);
+
+  // Always the schedule of the filter on screen, also for a change that
+  // answers after the filter was switched.
+  const reload = useRef(fetchSchedule);
+  useEffect(() => {
+    reload.current = fetchSchedule;
+  }, [fetchSchedule]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchSchedule();
+      const watch = AppState.addEventListener('change', (state) => {
+        if (state === 'active') fetchSchedule();
+      });
+      return () => watch.remove();
+    }, [fetchSchedule]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchBarbers();
+    }, [fetchBarbers]),
+  );
+
+  const startOver = () => {
+    setBookings([]);
+    setHasMore(false);
+    setFailed(false);
+    setLoading(true);
   };
 
-  useEffect(() => {
-    fetchSchedule();
-  }, [activeFilter, startDate, endDate]);
+  const chooseFilter = (filter: string) => {
+    if (filter === activeFilter) return;
+    startOver();
+    setActiveFilter(filter);
+    setShowStartPicker(false);
+    setShowEndPicker(false);
+  };
+
+  const chooseDates = (start: Date, end: Date) => {
+    if (
+      formatLocalDate(start) === formatLocalDate(startDate) &&
+      formatLocalDate(end) === formatLocalDate(endDate)
+    ) return;
+    startOver();
+    setStartDate(start);
+    setEndDate(end);
+  };
 
   const handleCreateBlock = async () => {
-      if (!blockTime || !blockDuration) {
-          setSlotError("Enter a time and a duration");
+      const duration = parseWhole(blockDuration);
+      if (!blockTime || !(duration > 0)) {
+          setSlotError("Enter a time and a duration in minutes");
           return;
       }
-      const price = blockType === 'walk-in' ? Number(blockPrice) : 0;
-      if (blockType === 'walk-in' && (!blockPrice.trim() || !(price >= 0))) {
+      if (barbers && !barbers.length) {
+          setSlotError("Add a barber first");
+          return;
+      }
+      const price = blockType === 'walk-in' ? parsePrice(blockPrice) : 0;
+      if (Number.isNaN(price)) {
           setSlotError("Enter the price of the visit");
           return;
       }
@@ -128,13 +216,12 @@ export default function ShopScheduleScreen() {
       setSlotError('');
       setSubmitting(true);
       try {
-          const shopId = getMyShopId(user);
           await api.post('/bookings', {
               shopId: shopId,
               barberId: selectedBarberId,
               date: blockDate,
               startTime: blockTime,
-              totalDuration: parseInt(blockDuration),
+              totalDuration: duration,
               type: blockType,
               serviceNames: [blockType === 'walk-in' ? 'Walk-in Customer' : 'Blocked Slot'],
               totalPrice: price,
@@ -142,7 +229,7 @@ export default function ShopScheduleScreen() {
           });
           showToast("Slot added successfully", "success");
           setShowModal(false);
-          fetchSchedule();
+          reload.current();
           setBlockTime('');
           setBlockNotes('');
           setBlockPrice('');
@@ -159,11 +246,11 @@ export default function ShopScheduleScreen() {
           if (pin) payload.bookingKey = pin;
 
           const res = await api.patch(`/bookings/${bookingId}/status`, payload);
-          fetchSchedule();
+          reload.current();
           const credit = Number(res.data?.walletCreditIssued) || 0;
           showToast(
               newStatus === 'cancelled' && credit > 0
-                  ? `Cancelled. ₹${credit.toFixed(2)} went back to the customer's account credit.`
+                  ? `Cancelled. ${formatMoney(credit)} went back to the customer's account credit.`
                   : `Status updated to ${newStatus}`,
               "success",
           );
@@ -174,6 +261,8 @@ export default function ShopScheduleScreen() {
           // A toast would be hidden behind the PIN window.
           if (pinFor.current === bookingId) setPinError(message);
           else showToast(message, "error");
+          // The booking may have changed on another phone.
+          if (e.response) reload.current();
       }
   };
 
@@ -233,15 +322,13 @@ export default function ShopScheduleScreen() {
   };
 
   const openAddSlot = () => {
-      setBlockDate(formatLocalDate(new Date()));
+      setBlockDate(getIndiaDay());
       setShowBlockPicker(false);
       setSlotError('');
       setShowModal(true);
   };
 
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = formatLocalDate(tomorrow);
+  const tomorrowStr = getIndiaDay(1);
   const otherDate = blockDate !== todayStr && blockDate !== tomorrowStr;
 
   const groupBookingsByDate = (items: any[]) => {
@@ -260,7 +347,7 @@ export default function ShopScheduleScreen() {
   const getStatusBadge = (item: any) => {
     if (item.status === 'cancelled') return { label: 'Cancelled', tone: 'danger' as const };
     if (item.type === 'blocked') return { label: 'Blocked', tone: 'danger' as const };
-    if (item.type === 'walk-in') return { label: 'Walk-in', tone: 'warning' as const };
+    if (item.type === 'walk-in' && item.status === 'upcoming') return { label: 'Walk-in', tone: 'warning' as const };
     if (item.status === 'checked-in') return { label: 'Checked in', tone: 'success' as const };
     if (item.status === 'completed') return { label: 'Completed', tone: 'success' as const };
     if (item.status === 'no-show') return { label: 'No show', tone: 'danger' as const };
@@ -277,9 +364,10 @@ export default function ShopScheduleScreen() {
 
   const renderBooking = ({ item, index }: { item: any, index: number }) => {
     const status = getStatusBadge(item);
+    const price = getPriceLabel(item);
 
     return (
-      <FadeInView delay={index * 50}>
+      <FadeInView delay={Math.min(index, 8) * 50}>
         <OwnerCard
           style={{
             ...styles.bookingCard,
@@ -292,10 +380,10 @@ export default function ShopScheduleScreen() {
               <Text style={[styles.timeText, { color: colors.text }]}>{item.startTime}</Text>
             </View>
             <OwnerStatusBadge label={status.label} tone={status.tone} />
-            {item.totalPrice > 0 ? (
-              <View style={[styles.pricePill, { backgroundColor: colors.statusSuccessSoft }]}>
-                <Text style={[styles.priceText, { color: colors.statusSuccess }]}>
-                  ₹{item.totalPrice}
+            {price ? (
+              <View style={[styles.pricePill, { backgroundColor: price.paid ? colors.statusSuccessSoft : colors.surfaceStrong }]}>
+                <Text style={[styles.priceText, { color: price.paid ? colors.statusSuccess : colors.text }]}>
+                  {price.text}
                 </Text>
               </View>
             ) : null}
@@ -307,7 +395,7 @@ export default function ShopScheduleScreen() {
 
           {item.userId?.phone ? (
             <TouchableOpacity
-              onPress={() => Linking.openURL(`tel:${item.userId.phone}`)}
+              onPress={() => Linking.openURL(`tel:${item.userId.phone}`).catch(() => showToast('Could not start the call', 'error'))}
               style={styles.phoneRow}
             >
               <Phone size={13} color={colors.tint} />
@@ -327,7 +415,7 @@ export default function ShopScheduleScreen() {
           </View>
 
           <View style={styles.servicesList}>
-            {item.serviceNames.map((svc: string, idx: number) => (
+            {(item.serviceNames || []).map((svc: string, idx: number) => (
               <Text key={idx} style={[styles.serviceItem, { color: colors.text }]}>
                 {svc}
               </Text>
@@ -403,6 +491,12 @@ export default function ShopScheduleScreen() {
                 icon={<Check size={14} color={colors.buttonText} />}
                 onPress={() => confirmStatusUpdate(item._id, 'completed')}
               />
+              <OwnerActionButton
+                label="No show"
+                tone="neutral"
+                icon={<X size={14} color={colors.text} />}
+                onPress={() => confirmStatusUpdate(item._id, 'no-show')}
+              />
             </View>
           ) : null}
         </OwnerCard>
@@ -438,7 +532,7 @@ export default function ShopScheduleScreen() {
               key={filter}
               label={FILTER_LABELS[filter]}
               active={activeFilter === filter}
-              onPress={() => setActiveFilter(filter)}
+              onPress={() => chooseFilter(filter)}
             />
           ))}
         </ScrollView>
@@ -446,7 +540,7 @@ export default function ShopScheduleScreen() {
         {activeFilter === 'custom' ? (
           <View style={styles.customDates}>
             <TouchableOpacity
-              onPress={() => setShowStartPicker(true)}
+              onPress={() => { setShowEndPicker(false); setShowStartPicker((open) => !open); }}
               style={[styles.dateInput, { borderColor: colors.border, backgroundColor: colors.card }]}
             >
               <CalendarIcon size={14} color={colors.textMuted} />
@@ -454,7 +548,7 @@ export default function ShopScheduleScreen() {
             </TouchableOpacity>
             <Text style={{ color: colors.textMuted }}>to</Text>
             <TouchableOpacity
-              onPress={() => setShowEndPicker(true)}
+              onPress={() => { setShowStartPicker(false); setShowEndPicker((open) => !open); }}
               style={[styles.dateInput, { borderColor: colors.border, backgroundColor: colors.card }]}
             >
               <CalendarIcon size={14} color={colors.textMuted} />
@@ -471,7 +565,7 @@ export default function ShopScheduleScreen() {
             display="default"
             onChange={(event, selectedDate) => {
                 setShowStartPicker(Platform.OS === 'ios');
-                if (selectedDate) setStartDate(selectedDate);
+                if (selectedDate) chooseDates(selectedDate, selectedDate > endDate ? selectedDate : endDate);
             }}
         />
       ) : null}
@@ -483,13 +577,27 @@ export default function ShopScheduleScreen() {
             display="default"
             onChange={(event, selectedDate) => {
                 setShowEndPicker(Platform.OS === 'ios');
-                if (selectedDate) setEndDate(selectedDate);
+                if (selectedDate) chooseDates(selectedDate < startDate ? selectedDate : startDate, selectedDate);
             }}
         />
       ) : null}
 
+      {hasMore ? (
+        <Text style={[styles.moreNote, { color: colors.textMuted }]}>Showing the latest visits only</Text>
+      ) : null}
+      {failed && bookings.length ? (
+        <TouchableOpacity style={styles.stale} onPress={fetchSchedule} accessibilityRole="button">
+          <Text style={{ color: colors.statusWarning, fontWeight: '600' }}>Could not refresh. Tap to try again.</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {loading ? (
         <ActivityIndicator style={{ marginTop: 60 }} color={colors.tint} />
+      ) : failed && !bookings.length ? (
+        <OwnerFailed
+          title="The schedule did not load"
+          onRetry={() => { startOver(); fetchSchedule(); }}
+        />
       ) : (
         <SectionList
           sections={groupBookingsByDate(bookings)}
@@ -570,7 +678,10 @@ export default function ShopScheduleScreen() {
       </Modal>
 
       <Modal visible={showModal} transparent animationType="slide" onRequestClose={() => setShowModal(false)}>
-          <View style={styles.modalBg}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalBg}
+          >
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                   <View style={styles.modalHeader}>
                       <Text style={[styles.modalTitle, { color: colors.text }]}>Add slot</Text>
@@ -579,8 +690,7 @@ export default function ShopScheduleScreen() {
                       </TouchableOpacity>
                   </View>
 
-                  <ScrollView showsVerticalScrollIndicator={false}>
-                  <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+                  <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                   <View style={[styles.segmentContainer, { backgroundColor: colors.surfaceSoft, borderColor: colors.border }]}>
                       <TouchableOpacity
                         style={[styles.segmentBtn, blockType === 'walk-in' && { backgroundColor: colors.tint }]}
@@ -670,7 +780,10 @@ export default function ShopScheduleScreen() {
 
                   <Text style={[styles.label, { color: colors.textMuted }]}>Assign barber</Text>
                   <View style={styles.chipRow}>
-                      {barbers.map((b: any) => (
+                      {barbers && !barbers.length ? (
+                          <Text style={{ color: colors.textMuted }}>No barbers yet. Add one on the dashboard first.</Text>
+                      ) : null}
+                      {(barbers || []).map((b: any) => (
                           <TouchableOpacity
                             key={b._id}
                             style={[
@@ -710,10 +823,9 @@ export default function ShopScheduleScreen() {
                         onPress={handleCreateBlock}
                       />
                   </View>
-                  </KeyboardAvoidingView>
                   </ScrollView>
               </View>
-          </View>
+          </KeyboardAvoidingView>
       </Modal>
 
     </OwnerScreen>
@@ -840,6 +952,16 @@ const styles = StyleSheet.create({
   slotError: {
     marginTop: Spacing.lg,
     fontWeight: '700',
+  },
+  moreNote: {
+    fontSize: 13,
+    paddingHorizontal: Spacing.xl,
+    marginBottom: Spacing.sm,
+  },
+  stale: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyState: {
     alignItems: 'center',

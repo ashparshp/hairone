@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -8,16 +8,20 @@ import {
   Alert, 
   ActivityIndicator, 
   ScrollView,
-  Switch,
-  Modal
+  Switch
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../services/api';
+import { getErrorMessage } from '../../utils/adminDisplay';
+import { parsePrice, parseWhole } from '../../utils/input';
+import { formatMoney } from '../../utils/money';
 import { getMyShopId } from '../../utils/shop';
 import { Plus, Clock, IndianRupee, Scissors, Trash2, Edit, Layers, Check } from 'lucide-react-native';
 import {
+  OwnerFailed,
+  OwnerFormScroll,
   OwnerScreen,
   OwnerScreenHeader,
   ownerStyles,
@@ -32,6 +36,12 @@ export default function ManageServicesScreen() {
   const [services, setServices] = useState<any[]>([]);
   const [combos, setCombos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Editing starts from the list, so the form below it is scrolled into view.
+  const scroll = useRef<ScrollView>(null);
+  const formTop = useRef(0);
+  const showForm = () =>
+    scroll.current?.scrollTo({ y: Math.max(0, formTop.current - 12), animated: true });
   
   const [activeTab, setActiveTab] = useState<'services' | 'combos'>('services');
 
@@ -89,7 +99,6 @@ export default function ManageServicesScreen() {
       setCombos(s.combos || []);
     } catch (e) {
       console.log(e);
-      Alert.alert("Error", "Failed to load shop details");
     } finally {
       setLoading(false);
     }
@@ -102,21 +111,28 @@ export default function ManageServicesScreen() {
         return;
     }
 
+    const price = parsePrice(newServicePrice);
+    const duration = parseWhole(newServiceDuration);
+    if (Number.isNaN(price) || !(duration > 0)) {
+        Alert.alert("Check the numbers", "Enter a price like 350 or 349.50, and the duration in whole minutes.");
+        return;
+    }
+
     setAddingService(true);
     try {
         let res;
         if (editingServiceId) {
             res = await api.put(`/shops/${shop._id}/services/${editingServiceId}`, {
                 name: newServiceName,
-                price: parseInt(newServicePrice),
-                duration: parseInt(newServiceDuration)
+                price,
+                duration
             });
             Alert.alert("Success", "Service Updated!");
         } else {
             res = await api.post(`/shops/${shop._id}/services`, {
                 name: newServiceName,
-                price: parseInt(newServicePrice),
-                duration: parseInt(newServiceDuration)
+                price,
+                duration
             });
             Alert.alert("Success", "Service Added!");
         }
@@ -125,7 +141,7 @@ export default function ManageServicesScreen() {
         resetServiceForm();
     } catch (e) {
         console.log(e);
-        Alert.alert("Error", editingServiceId ? "Failed to update service." : "Failed to add service.");
+        Alert.alert("Error", getErrorMessage(e, editingServiceId ? "Failed to update service." : "Failed to add service."));
     } finally {
         setAddingService(false);
     }
@@ -139,7 +155,7 @@ export default function ManageServicesScreen() {
       setShop(res.data);
       setServices(res.data.services);
     } catch (e) {
-      Alert.alert("Error", "Failed to update status");
+      Alert.alert("Error", getErrorMessage(e, "Failed to update status"));
     }
   };
 
@@ -153,9 +169,11 @@ export default function ManageServicesScreen() {
                       const res = await api.delete(`/shops/${shop._id}/services/${serviceId}`);
                       setShop(res.data);
                       setServices(res.data.services);
+                      // Combos with this service change with it.
+                      if (res.data.combos) setCombos(res.data.combos);
                       if (editingServiceId === serviceId) resetServiceForm();
                   } catch (e) {
-                      Alert.alert("Error", "Failed to delete service");
+                      Alert.alert("Error", getErrorMessage(e, "Failed to delete service"));
                   }
               }
           }
@@ -175,6 +193,7 @@ export default function ManageServicesScreen() {
       setNewServiceDuration(service.duration.toString());
       setEditingServiceId(service._id);
       setActiveTab('services');
+      showForm();
   };
 
   // --- COMBO ACTIONS ---
@@ -184,11 +203,17 @@ export default function ManageServicesScreen() {
           return;
       }
 
+      const price = parsePrice(newComboPrice);
+      if (Number.isNaN(price)) {
+          Alert.alert("Check the price", "Enter a price like 500 or 499.50.");
+          return;
+      }
+
       setAddingCombo(true);
       try {
           const payload = {
               name: newComboName,
-              price: parseInt(newComboPrice),
+              price,
               originalPrice: comboOriginalPrice,
               duration: comboDuration,
               items: selectedComboServices
@@ -207,7 +232,7 @@ export default function ManageServicesScreen() {
           resetComboForm();
       } catch (e) {
           console.log(e);
-          Alert.alert("Error", editingComboId ? "Failed to update combo." : "Failed to add combo.");
+          Alert.alert("Error", getErrorMessage(e, editingComboId ? "Failed to update combo." : "Failed to add combo."));
       } finally {
           setAddingCombo(false);
       }
@@ -221,7 +246,7 @@ export default function ManageServicesScreen() {
           setShop(res.data);
           setCombos(res.data.combos || []);
       } catch (e) {
-          Alert.alert("Error", "Failed to update status");
+          Alert.alert("Error", getErrorMessage(e, "Failed to update status"));
       }
   };
 
@@ -237,7 +262,7 @@ export default function ManageServicesScreen() {
                       setCombos(res.data.combos || []);
                       if (editingComboId === comboId) resetComboForm();
                   } catch (e) {
-                      Alert.alert("Error", "Failed to delete combo");
+                      Alert.alert("Error", getErrorMessage(e, "Failed to delete combo"));
                   }
               }
           }
@@ -257,6 +282,7 @@ export default function ManageServicesScreen() {
       setSelectedComboServices(combo.items || []);
       setEditingComboId(combo._id);
       setActiveTab('combos');
+      showForm();
   };
 
   const toggleServiceInCombo = (serviceId: string) => {
@@ -274,6 +300,18 @@ export default function ManageServicesScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.tint} />
         </View>
+      </OwnerScreen>
+    );
+  }
+
+  if (!shop) {
+    return (
+      <OwnerScreen>
+        <OwnerScreenHeader title="Services" onBack={() => router.back()} />
+        <OwnerFailed
+          title="Your services did not load"
+          onRetry={() => { setLoading(true); fetchShop(); }}
+        />
       </OwnerScreen>
     );
   }
@@ -301,9 +339,9 @@ export default function ManageServicesScreen() {
           </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <OwnerFormScroll
+        ref={scroll}
         contentContainerStyle={[ownerStyles.screenPadding, { paddingTop: 0, paddingBottom: 100 }]}
-        showsVerticalScrollIndicator={false}
       >
         
         {/* --- SECTION: SERVICES --- */}
@@ -320,9 +358,9 @@ export default function ManageServicesScreen() {
                         <View style={[styles.serviceIcon, item.isAvailable === false && {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
                            <Scissors size={20} color={item.isAvailable !== false ? colors.tint : colors.textMuted} />
                         </View>
-                        <View style={{flex: 1}}>
+                        <View style={styles.serviceText}>
                             <Text style={[styles.serviceName, {color: colors.text}, item.isAvailable === false && {color: colors.textMuted, textDecorationLine: 'line-through'}]}>{item.name}</Text>
-                            <View style={{flexDirection: 'row', gap: 12, marginTop: 4}}>
+                            <View style={{flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, marginTop: 4}}>
                                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
                                    <Clock size={12} color={colors.textMuted} />
                                    <Text style={[styles.serviceDetails, {color: colors.textMuted}]}>{item.duration} min</Text>
@@ -333,17 +371,18 @@ export default function ManageServicesScreen() {
                                 </View>
                             </View>
                         </View>
-                        <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+                        <View style={styles.serviceActions}>
                              <Switch
                                 value={item.isAvailable !== false}
                                 onValueChange={() => handleToggleService(item._id, item.isAvailable !== false)}
+                                accessibilityLabel={`${item.name} can be booked`}
                                 trackColor={{false: colors.border, true: colors.tint}}
                                 thumbColor={item.isAvailable !== false ? "#0f172a" : "#94a3b8"}
                              />
-                             <TouchableOpacity onPress={() => startEditingService(item)} style={[styles.actionBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
+                             <TouchableOpacity onPress={() => startEditingService(item)} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} style={[styles.actionBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
                                  <Edit size={16} color={colors.text} />
                              </TouchableOpacity>
-                             <TouchableOpacity onPress={() => handleDeleteService(item._id)} style={[styles.actionBtn, {backgroundColor: 'rgba(239, 68, 68, 0.2)'}]}>
+                             <TouchableOpacity onPress={() => handleDeleteService(item._id)} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`} style={[styles.actionBtn, {backgroundColor: 'rgba(239, 68, 68, 0.2)'}]}>
                                  <Trash2 size={16} color="#ef4444" />
                              </TouchableOpacity>
                         </View>
@@ -353,7 +392,7 @@ export default function ManageServicesScreen() {
             </View>
 
             {/* Add/Edit Service Form */}
-            <View style={[styles.addForm, {backgroundColor: theme === 'dark' ? '#1e293b' : '#f8fafc', borderColor: colors.border}]}>
+            <View onLayout={(e) => { formTop.current = e.nativeEvent.layout.y; }} style={[styles.addForm, {backgroundColor: theme === 'dark' ? '#1e293b' : '#f8fafc', borderColor: colors.border}]}>
                 <View style={styles.formHeader}>
                    {editingServiceId ? <Edit size={20} color={colors.tint} /> : <Plus size={20} color={colors.tint} />}
                    <Text style={{color: colors.text, fontWeight:'bold', fontSize: 16}}>
@@ -384,7 +423,7 @@ export default function ManageServicesScreen() {
                           style={[styles.formInput, {backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff', color: colors.text, borderColor: colors.border}]}
                           placeholder="350" 
                           placeholderTextColor={colors.textMuted}
-                          keyboardType="numeric"
+                          keyboardType="decimal-pad"
                           value={newServicePrice}
                           onChangeText={setNewServicePrice}
                        />
@@ -425,28 +464,29 @@ export default function ManageServicesScreen() {
                              <View style={[styles.serviceIcon, item.isAvailable === false && {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
                                 <Layers size={20} color={item.isAvailable !== false ? colors.tint : colors.textMuted} />
                              </View>
-                             <View style={{flex: 1}}>
+                             <View style={styles.serviceText}>
                                  <Text style={[styles.serviceName, {color: colors.text}, item.isAvailable === false && {color: colors.textMuted, textDecorationLine: 'line-through'}]}>{item.name}</Text>
-                                 <View style={{flexDirection: 'row', gap: 12, marginTop: 4}}>
+                                 <View style={{flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, marginTop: 4}}>
                                      <Text style={[styles.serviceDetails, {color: colors.textMuted}]}>{item.duration} min</Text>
-                                     <Text style={[styles.serviceDetails, {color: colors.tint, fontWeight: 'bold'}]}>₹{item.price}</Text>
-                                     <Text style={[styles.serviceDetails, {color: colors.textMuted, textDecorationLine: 'line-through'}]}>₹{item.originalPrice}</Text>
+                                     <Text style={[styles.serviceDetails, {color: colors.tint, fontWeight: 'bold'}]}>{formatMoney(item.price)}</Text>
+                                     <Text style={[styles.serviceDetails, {color: colors.textMuted, textDecorationLine: 'line-through'}]}>{formatMoney(item.originalPrice)}</Text>
                                  </View>
                                  <Text style={{fontSize: 10, color: colors.textMuted, marginTop: 4}}>
                                      {item.items?.length || 0} services
                                  </Text>
                              </View>
-                             <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+                             <View style={styles.serviceActions}>
                                   <Switch
                                      value={item.isAvailable !== false}
                                      onValueChange={() => handleToggleCombo(item._id, item.isAvailable !== false)}
+                                     accessibilityLabel={`${item.name} can be booked`}
                                      trackColor={{false: colors.border, true: colors.tint}}
                                      thumbColor={item.isAvailable !== false ? "#0f172a" : "#94a3b8"}
                                   />
-                                  <TouchableOpacity onPress={() => startEditingCombo(item)} style={[styles.actionBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
+                                  <TouchableOpacity onPress={() => startEditingCombo(item)} accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`} style={[styles.actionBtn, {backgroundColor: theme === 'dark' ? '#334155' : '#e2e8f0'}]}>
                                       <Edit size={16} color={colors.text} />
                                   </TouchableOpacity>
-                                  <TouchableOpacity onPress={() => handleDeleteCombo(item._id)} style={[styles.actionBtn, {backgroundColor: 'rgba(239, 68, 68, 0.2)'}]}>
+                                  <TouchableOpacity onPress={() => handleDeleteCombo(item._id)} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`} style={[styles.actionBtn, {backgroundColor: 'rgba(239, 68, 68, 0.2)'}]}>
                                       <Trash2 size={16} color="#ef4444" />
                                   </TouchableOpacity>
                              </View>
@@ -456,7 +496,7 @@ export default function ManageServicesScreen() {
              </View>
 
              {/* Add/Edit Combo Form */}
-             <View style={[styles.addForm, {backgroundColor: theme === 'dark' ? '#1e293b' : '#f8fafc', borderColor: colors.border}]}>
+             <View onLayout={(e) => { formTop.current = e.nativeEvent.layout.y; }} style={[styles.addForm, {backgroundColor: theme === 'dark' ? '#1e293b' : '#f8fafc', borderColor: colors.border}]}>
                 <View style={styles.formHeader}>
                    {editingComboId ? <Edit size={20} color={colors.tint} /> : <Plus size={20} color={colors.tint} />}
                    <Text style={{color: colors.text, fontWeight:'bold', fontSize: 16}}>
@@ -502,16 +542,16 @@ export default function ManageServicesScreen() {
                                        {isSelected && <Check size={14} color="#000" />}
                                    </View>
                                    <Text style={{color: colors.text, flex: 1}}>{svc.name}</Text>
-                                   <Text style={{color: colors.textMuted}}>₹{svc.price}</Text>
+                                   <Text style={{color: colors.textMuted}}>{formatMoney(svc.price)}</Text>
                                </TouchableOpacity>
                            )
                        })}
                    </ScrollView>
                 </View>
 
-                <View style={{flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12}}>
+                <View style={{flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 4, marginBottom: 12}}>
                     <Text style={{color: colors.textMuted}}>Total Duration: {comboDuration} min</Text>
-                    <Text style={{color: colors.textMuted}}>Original Price: ₹{comboOriginalPrice}</Text>
+                    <Text style={{color: colors.textMuted}}>Original Price: {formatMoney(comboOriginalPrice)}</Text>
                 </View>
 
                 <View style={styles.inputGroup}>
@@ -520,7 +560,7 @@ export default function ManageServicesScreen() {
                       style={[styles.formInput, {backgroundColor: theme === 'dark' ? '#0f172a' : '#ffffff', color: colors.text, borderColor: colors.border}]}
                       placeholder="e.g. 500"
                       placeholderTextColor={colors.textMuted}
-                      keyboardType="numeric"
+                      keyboardType="decimal-pad"
                       value={newComboPrice}
                       onChangeText={setNewComboPrice}
                    />
@@ -535,7 +575,7 @@ export default function ManageServicesScreen() {
         </View>
         )}
 
-      </ScrollView>
+      </OwnerFormScroll>
     </OwnerScreen>
   );
 }
@@ -562,8 +602,11 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, marginBottom: 8, fontWeight: '600' },
   
   // Service Item
-  serviceItem: { flexDirection: 'row', alignItems: 'center', padding: 16, marginBottom: 10, borderRadius: 16, borderWidth: 1 },
+  // The switch and buttons move to their own line when the name needs the room.
+  serviceItem: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', padding: 16, marginBottom: 10, borderRadius: 16, borderWidth: 1 },
   serviceIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(245, 158, 11, 0.1)', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  serviceText: { flexGrow: 1, flexShrink: 1, flexBasis: 96, marginRight: 8 },
+  serviceActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   serviceName: { fontWeight: 'bold', fontSize: 16 },
   serviceDetails: { fontSize: 12 },
   

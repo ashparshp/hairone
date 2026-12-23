@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Switch, Modal } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Switch, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { FadeInView } from '../../components/AnimatedViews';
+import { OwnerFormScroll } from '../../components/owner/OwnerUI';
 import api from '../../services/api';
+import { getIndiaDay, parseDay } from '../../utils/date';
 import { getMyShopId } from '../../utils/shop';
-import { ChevronLeft, Trash2, Calendar, Plus } from 'lucide-react-native';
+import { ChevronLeft, Trash2, Calendar } from 'lucide-react-native';
 
 // A weekday follows the default hours and breaks until the owner gives it its
 // own. Both servers want every day filled in, so that happens on save and is
@@ -34,6 +36,7 @@ export default function ManageBarberScreen() {
   const { user } = useAuth();
   const { colors, theme } = useTheme();
   const { showToast } = useToast();
+  const shopId = getMyShopId(user);
 
   const [name, setName] = useState('');
   const [startHour, setStartHour] = useState('10:00');
@@ -52,13 +55,14 @@ export default function ManageBarberScreen() {
   const [newSpecialStart, setNewSpecialStart] = useState('');
   const [newSpecialEnd, setNewSpecialEnd] = useState('');
   const [newSpecialOpen, setNewSpecialOpen] = useState(true);
+  // Shown inside the window: a toast would be hidden behind it.
+  const [specialError, setSpecialError] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(!!barberId);
 
   useEffect(() => {
     let left = false;
-    const shopId = getMyShopId(user);
     if (barberId && shopId) {
       api.get(`/shops/${shopId}`).then(res => {
         if (left) return;
@@ -90,12 +94,11 @@ export default function ManageBarberScreen() {
         setFetching(false);
     }
     return () => { left = true; };
-  }, [barberId, user?.myShopId]);
+  }, [barberId, shopId]);
 
   const handleSave = async () => {
     setLoading(true);
     try {
-      const shopId = getMyShopId(user);
       if (!shopId) {
          showToast("Shop ID missing", "error");
          return;
@@ -159,15 +162,24 @@ export default function ManageBarberScreen() {
 
   // Special Hours Logic
   const addSpecialDate = () => {
-      if (!newSpecialDate) return showToast("Date is required (YYYY-MM-DD)", "error");
+      const date = newSpecialDate.trim();
+      if (date.length !== 10 || !parseDay(date)) {
+          setSpecialError(`Enter the date like ${getIndiaDay(1)}`);
+          return;
+      }
       setSpecialHours([...specialHours, {
-          date: newSpecialDate,
+          date,
           isOpen: newSpecialOpen,
           startHour: newSpecialStart || startHour,
           endHour: newSpecialEnd || endHour
       }]);
+      closeSpecial();
+  };
+
+  const closeSpecial = () => {
       setShowSpecialModal(false);
       setNewSpecialDate('');
+      setSpecialError('');
   };
 
   const removeSpecialDate = (idx: number) => {
@@ -179,28 +191,26 @@ export default function ManageBarberScreen() {
   return (
     <View style={[styles.container, {backgroundColor: colors.background}]}>
       <View style={{flexDirection:'row', alignItems:'center', marginBottom: 20}}>
-          <TouchableOpacity onPress={() => router.back()} style={[styles.iconBtn, {backgroundColor: colors.card}]}>
+          <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" style={[styles.iconBtn, {backgroundColor: colors.card}]}>
             <ChevronLeft size={24} color={colors.text}/>
           </TouchableOpacity>
-          <Text style={[styles.heading2, {color: colors.text, marginLeft: 16}]}>{barberId ? 'Edit Schedule' : 'Add Barber'}</Text>
+          <Text style={[styles.heading2, {color: colors.text, marginLeft: 16}]}>{barberId ? 'Edit Barber' : 'Add Barber'}</Text>
       </View>
 
-      <ScrollView contentContainerStyle={{paddingBottom: 40}} showsVerticalScrollIndicator={false}>
+      <OwnerFormScroll contentContainerStyle={{paddingBottom: 40}}>
         {/* Name */}
-        {!barberId && (
-          <FadeInView>
-          <View style={styles.section}>
-            <Text style={[styles.label, {color: colors.text}]}>Barber Name</Text>
-            <TextInput
-                style={[styles.input, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]}
-                value={name}
-                onChangeText={setName}
-                placeholder="John Doe"
-                placeholderTextColor={colors.textMuted}
-            />
-          </View>
-          </FadeInView>
-        )}
+        <FadeInView>
+        <View style={styles.section}>
+          <Text style={[styles.label, {color: colors.text}]}>Barber Name</Text>
+          <TextInput
+              style={[styles.input, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]}
+              value={name}
+              onChangeText={setName}
+              placeholder="John Doe"
+              placeholderTextColor={colors.textMuted}
+          />
+        </View>
+        </FadeInView>
 
         {/* Standard Hours */}
         <FadeInView delay={100}>
@@ -240,11 +250,11 @@ export default function ManageBarberScreen() {
           </View>
           {breaks.map((br, index) => (
             <View key={index} style={styles.breakRow}>
-               <TextInput style={[styles.inputSmall, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border, flex: 2}]} value={br.title} onChangeText={(t) => updateBreak(index, 'title', t)} placeholder="Title" placeholderTextColor={colors.textMuted}/>
-               <TextInput style={[styles.inputSmall, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]} value={br.startTime} onChangeText={(t) => updateBreak(index, 'startTime', t)} placeholder="13:00" placeholderTextColor={colors.textMuted}/>
+               <TextInput style={[styles.inputSmall, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border, flex: 1, minWidth: 0}]} accessibilityLabel="Break name" value={br.title} onChangeText={(t) => updateBreak(index, 'title', t)} placeholder="Title" placeholderTextColor={colors.textMuted}/>
+               <TextInput style={[styles.inputSmall, styles.breakTime, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]} maxFontSizeMultiplier={1.4} accessibilityLabel="Break starts" value={br.startTime} onChangeText={(t) => updateBreak(index, 'startTime', t)} placeholder="13:00" placeholderTextColor={colors.textMuted}/>
                <Text style={{color: colors.text}}>-</Text>
-               <TextInput style={[styles.inputSmall, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]} value={br.endTime} onChangeText={(t) => updateBreak(index, 'endTime', t)} placeholder="14:00" placeholderTextColor={colors.textMuted}/>
-               <TouchableOpacity onPress={() => removeBreak(index)}><Trash2 size={20} color="#ef4444" /></TouchableOpacity>
+               <TextInput style={[styles.inputSmall, styles.breakTime, {backgroundColor: colors.card, color: colors.text, borderColor: colors.border}]} maxFontSizeMultiplier={1.4} accessibilityLabel="Break ends" value={br.endTime} onChangeText={(t) => updateBreak(index, 'endTime', t)} placeholder="14:00" placeholderTextColor={colors.textMuted}/>
+               <TouchableOpacity onPress={() => removeBreak(index)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${br.title || 'break'}`}><Trash2 size={20} color="#ef4444" /></TouchableOpacity>
             </View>
           ))}
         </View>
@@ -258,18 +268,21 @@ export default function ManageBarberScreen() {
             <View style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}>
                 {weeklySchedule.map((day, index) => (
                     <View key={day.day} style={[styles.weekRow, {borderBottomColor: theme === 'dark' ? '#1e293b' : '#e2e8f0'}]}>
-                        <View style={{width: 100}}>
+                        <View style={{minWidth: 100}}>
                             <Text style={{color: colors.text, fontWeight:'bold'}}>{day.day}</Text>
                         </View>
                         <Switch
                            value={day.isOpen}
+                           accessibilityLabel={`Open on ${day.day}`}
                            onValueChange={(val) => updateWeeklyDay(index, 'isOpen', val)}
                            trackColor={{false: colors.border, true: colors.tint}}
                         />
                         {day.isOpen ? (
-                             <View style={{flexDirection:'row', gap: 6, flex: 1, justifyContent:'flex-end'}}>
+                             <View style={{flexDirection:'row', alignItems: 'center', gap: 6, flexGrow: 1, justifyContent:'flex-end'}}>
                                  <TextInput
                                    style={[styles.tinyInput, {backgroundColor: theme === 'dark' ? '#0f172a' : '#f8fafc', color: colors.text, borderColor: colors.border}]}
+                                   maxFontSizeMultiplier={1.4}
+                                   accessibilityLabel={`${day.day} opens`}
                                    value={day.startHour}
                                    onChangeText={(t) => updateWeeklyDay(index, 'startHour', t)}
                                    placeholder={startHour}
@@ -278,6 +291,8 @@ export default function ManageBarberScreen() {
                                  <Text style={{color: colors.textMuted}}>-</Text>
                                  <TextInput
                                    style={[styles.tinyInput, {backgroundColor: theme === 'dark' ? '#0f172a' : '#f8fafc', color: colors.text, borderColor: colors.border}]}
+                                   maxFontSizeMultiplier={1.4}
+                                   accessibilityLabel={`${day.day} closes`}
                                    value={day.endHour}
                                    onChangeText={(t) => updateWeeklyDay(index, 'endHour', t)}
                                    placeholder={endHour}
@@ -314,7 +329,7 @@ export default function ManageBarberScreen() {
                             {sh.isOpen ? `${sh.startHour} - ${sh.endHour}` : 'CLOSED'}
                         </Text>
                     </View>
-                    <TouchableOpacity onPress={() => removeSpecialDate(idx)}>
+                    <TouchableOpacity onPress={() => removeSpecialDate(idx)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${sh.date}`}>
                         <Trash2 size={18} color="#ef4444" />
                     </TouchableOpacity>
                 </View>
@@ -325,11 +340,11 @@ export default function ManageBarberScreen() {
         <TouchableOpacity style={[styles.saveBtn, {backgroundColor: colors.buttonBackground}]} onPress={handleSave} disabled={loading}>
           {loading ? <ActivityIndicator color={colors.buttonText} /> : <Text style={[styles.saveText, {color: colors.buttonText}]}>Save Changes</Text>}
         </TouchableOpacity>
-      </ScrollView>
+      </OwnerFormScroll>
 
       {/* Special Date Modal */}
-      <Modal visible={showSpecialModal} transparent animationType="slide">
-          <View style={styles.modalBg}>
+      <Modal visible={showSpecialModal} transparent animationType="slide" onRequestClose={closeSpecial}>
+          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalBg}>
               <View style={[styles.modalCard, {backgroundColor: colors.card}]}>
                   <Text style={[styles.modalTitle, {color: colors.text}]}>Add Special Date</Text>
 
@@ -337,14 +352,14 @@ export default function ManageBarberScreen() {
                   <TextInput
                     style={[styles.input, {backgroundColor: theme === 'dark' ? '#0f172a' : '#f8fafc', color: colors.text, borderColor: colors.border}]}
                     value={newSpecialDate}
-                    onChangeText={setNewSpecialDate}
-                    placeholder="2023-12-25"
+                    onChangeText={(t) => { setNewSpecialDate(t); setSpecialError(''); }}
+                    placeholder={getIndiaDay(1)}
                     placeholderTextColor={colors.textMuted}
                   />
 
                   <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center', marginVertical: 16}}>
                       <Text style={[styles.label, {color: colors.text}]}>Is Open?</Text>
-                      <Switch value={newSpecialOpen} onValueChange={setNewSpecialOpen} />
+                      <Switch value={newSpecialOpen} onValueChange={setNewSpecialOpen} accessibilityLabel="Open on this date" />
                   </View>
 
                   {newSpecialOpen && (
@@ -372,8 +387,12 @@ export default function ManageBarberScreen() {
                       </View>
                   )}
 
+                  {specialError ? (
+                      <Text style={{color: colors.statusDanger, fontWeight: '600', marginTop: 12}}>{specialError}</Text>
+                  ) : null}
+
                   <View style={{flexDirection:'row', gap: 10, marginTop: 20}}>
-                      <TouchableOpacity style={[styles.modalBtn, {backgroundColor:'#334155'}]} onPress={() => setShowSpecialModal(false)}>
+                      <TouchableOpacity style={[styles.modalBtn, {backgroundColor:'#334155'}]} onPress={closeSpecial}>
                           <Text style={{color:'white'}}>Cancel</Text>
                       </TouchableOpacity>
                       <TouchableOpacity style={[styles.modalBtn, {backgroundColor: colors.buttonBackground}]} onPress={addSpecialDate}>
@@ -381,7 +400,7 @@ export default function ManageBarberScreen() {
                       </TouchableOpacity>
                   </View>
               </View>
-          </View>
+          </KeyboardAvoidingView>
       </Modal>
 
     </View>
@@ -401,9 +420,12 @@ const styles = StyleSheet.create({
   breakRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   inputSmall: { padding: 12, borderRadius: 8, borderWidth: 1, textAlign:'center' },
 
+  breakTime: { width: 72 },
+
   card: { padding: 16, borderRadius: 12, borderWidth: 1 },
-  weekRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, borderBottomWidth: 1, paddingBottom: 8 },
-  tinyInput: { padding: 8, borderRadius: 6, borderWidth: 1, width: 60, textAlign: 'center', fontSize: 12 },
+  // The hours move under the day when they do not fit beside it.
+  weekRow: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8, alignItems: 'center', marginBottom: 12, borderBottomWidth: 1, paddingBottom: 8 },
+  tinyInput: { padding: 8, borderRadius: 6, borderWidth: 1, width: 64, textAlign: 'center', fontSize: 12 },
 
   specialRow: { flexDirection: 'row', justifyContent:'space-between', alignItems:'center', padding: 12, borderRadius: 8, marginBottom: 8, borderWidth: 1 },
 

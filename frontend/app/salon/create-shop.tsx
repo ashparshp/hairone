@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Alert,
   ActivityIndicator,
-  ScrollView,
   Switch,
   Image,
 } from "react-native";
@@ -18,7 +17,16 @@ import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useTheme } from "../../context/ThemeContext";
 import { FadeInView } from "../../components/AnimatedViews";
+import { AdminSheet } from "../../components/admin/AdminSheet";
+import {
+  OwnerFailed,
+  OwnerFormScroll,
+  OwnerLocationNote,
+} from "../../components/owner/OwnerUI";
 import api from "../../services/api";
+import { getErrorMessage } from "../../utils/adminDisplay";
+import { parsePrice, parseWhole, readBookingRules } from "../../utils/input";
+import { formatMoney } from "../../utils/money";
 import { getMyShopId } from "../../utils/shop";
 import {
   ChevronLeft,
@@ -26,7 +34,6 @@ import {
   MapPin,
   Save,
   Clock,
-  IndianRupee,
   Scissors,
   Store,
   Trash2,
@@ -39,6 +46,7 @@ export default function ManageServicesScreen() {
   const { user, login, token, refreshUser } = useAuth();
   const { showToast } = useToast();
   const { colors, theme } = useTheme();
+  const myShopId = getMyShopId(user);
 
   const [shop, setShop] = useState<any>(null);
   const [services, setServices] = useState<any[]>([]);
@@ -59,6 +67,10 @@ export default function ManageServicesScreen() {
   );
   const [image, setImage] = useState<string | null>(null);
   const [savingShop, setSavingShop] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [askLocation, setAskLocation] = useState(false);
+  // Asked once; a second try after an error goes straight on.
+  const withoutLocation = useRef(false);
   const [draftHydrated, setDraftHydrated] = useState(false);
   const [draftSyncing, setDraftSyncing] = useState(false);
 
@@ -82,7 +94,7 @@ export default function ManageServicesScreen() {
     setLoading(true);
     setDraftHydrated(false);
     fetchShop();
-  }, [user?._id, user?.myShopId]);
+  }, [user?._id, myShopId]);
 
   useEffect(() => {
     if (!shop && user?.businessName) {
@@ -92,10 +104,7 @@ export default function ManageServicesScreen() {
 
   useEffect(() => {
     if (!draftHydrated) return;
-    if (shop) return;
-
-    const existingShopId = getMyShopId(user);
-    if (existingShopId) return;
+    if (shop || myShopId) return;
 
     const payload: any = {
       shopName: shopName.trim(),
@@ -103,9 +112,7 @@ export default function ManageServicesScreen() {
       address: address.trim(),
       shopType,
       autoApproveBookings: autoApprove,
-      bufferTime: Number(bufferTime || 0),
-      minBookingNotice: Number(minNotice || 0),
-      maxBookingNotice: Number(maxNotice || 30),
+      ...readBookingRules(bufferTime, minNotice, maxNotice),
     };
 
     if (coords?.lat !== undefined && coords?.lng !== undefined) {
@@ -147,13 +154,13 @@ export default function ManageServicesScreen() {
     minNotice,
     maxNotice,
     autoApprove,
-    user?.myShopId,
+    myShopId,
   ]);
 
   const fetchShop = async () => {
-    const shopId = getMyShopId(user);
+    setLoadFailed(false);
 
-    if (!shopId) {
+    if (!myShopId) {
       try {
         const draftRes = await api.get("/admin/application-draft");
         const draft = draftRes.data?.draft || {};
@@ -185,18 +192,18 @@ export default function ManageServicesScreen() {
         if (typeof draft.autoApproveBookings === "boolean") {
           setAutoApprove(draft.autoApproveBookings);
         }
-      } catch (e) {
-        if (user?.businessName) {
-          setShopName((prev) => prev || user.businessName || "");
-        }
-      } finally {
+        // Only now: saving before this would replace the draft with an empty form.
         setDraftHydrated(true);
+      } catch (e) {
+        console.log(e);
+        setLoadFailed(true);
+      } finally {
         setLoading(false);
       }
       return;
     }
     try {
-      const res = await api.get(`/shops/${shopId}`);
+      const res = await api.get(`/shops/${myShopId}`);
       const s = res.data.shop;
       setShop(s);
       setShopName(s.name || "");
@@ -219,9 +226,8 @@ export default function ManageServicesScreen() {
       setAutoApprove(s.autoApproveBookings !== false); // Default true
     } catch (e) {
       console.log(e);
-      showToast("Failed to load shop details", "error");
+      setLoadFailed(true);
     } finally {
-      setDraftHydrated(true);
       setLoading(false);
     }
   };
@@ -239,8 +245,22 @@ export default function ManageServicesScreen() {
     }
   };
 
-  const handleUpdateShop = async () => {
+  const handleUpdateShop = () => {
+    if (!shop && !shopName.trim())
+      return showToast("Shop Name cannot be empty", "error");
     if (!address.trim()) return showToast("Address cannot be empty", "error");
+    if (!shop && !coords && !withoutLocation.current) {
+      setAskLocation(true);
+      return;
+    }
+    saveShop();
+  };
+
+  const saveShop = async () => {
+    const rules = readBookingRules(bufferTime, minNotice, maxNotice);
+    if (!rules) {
+      return showToast("Enter the booking rules as whole numbers", "error");
+    }
     setSavingShop(true);
 
     try {
@@ -249,9 +269,9 @@ export default function ManageServicesScreen() {
       formData.append("type", shopType);
 
       // Scheduling
-      formData.append("bufferTime", bufferTime);
-      formData.append("minBookingNotice", minNotice);
-      formData.append("maxBookingNotice", maxNotice);
+      formData.append("bufferTime", String(rules.bufferTime));
+      formData.append("minBookingNotice", String(rules.minBookingNotice));
+      formData.append("maxBookingNotice", String(rules.maxBookingNotice));
       // @ts-ignore
       formData.append("autoApproveBookings", autoApprove);
 
@@ -279,13 +299,12 @@ export default function ManageServicesScreen() {
           headers: { "Content-Type": "multipart/form-data" },
         });
         setShop(res.data);
+        setBufferTime(String(rules.bufferTime));
+        setMinNotice(String(rules.minBookingNotice));
+        setMaxNotice(String(rules.maxBookingNotice));
         showToast("Shop details updated!", "success");
       } else {
         // Create new shop
-        if (!shopName.trim()) {
-          setSavingShop(false);
-          return showToast("Shop Name cannot be empty", "error");
-        }
         formData.append("name", shopName);
 
         const res = await api.post("/shops", formData, {
@@ -330,18 +349,17 @@ export default function ManageServicesScreen() {
       const { latitude, longitude } = location.coords;
       setCoords({ lat: latitude, lng: longitude });
 
-      const geocode = await Location.reverseGeocodeAsync({
+      // An address that was typed is better than the one looked up.
+      if (address.trim()) return;
+      const [g] = await Location.reverseGeocodeAsync({
         latitude,
         longitude,
-      });
-      if (geocode.length > 0) {
-        const g = geocode[0];
-        const newAddr =
-          `${g.street || ""} ${g.city || ""}, ${g.region || ""} ${g.postalCode || ""}`.trim();
-        setAddress(newAddr);
-      } else {
-        showToast("Address lookup failed", "error");
-      }
+      }).catch(() => []);
+      const found = [g?.street, g?.city, g?.region, g?.postalCode]
+        .filter(Boolean)
+        .join(", ");
+      if (found) setAddress((current) => (current.trim() ? current : found));
+      else showToast("Location found. Please type the address.", "info");
     } catch (e) {
       console.log(e);
       showToast("Could not fetch location", "error");
@@ -354,12 +372,23 @@ export default function ManageServicesScreen() {
       return;
     }
 
+    const price = parsePrice(newServicePrice);
+    const duration = parseWhole(newServiceDuration);
+    if (Number.isNaN(price)) {
+      showToast("Enter a price like 350 or 349.50", "error");
+      return;
+    }
+    if (!(duration > 0)) {
+      showToast("Enter the duration in whole minutes", "error");
+      return;
+    }
+
     setAddingService(true);
     try {
       const res = await api.post(`/shops/${shop._id}/services`, {
         name: newServiceName,
-        price: parseInt(newServicePrice),
-        duration: parseInt(newServiceDuration),
+        price,
+        duration,
       });
 
       setShop(res.data);
@@ -371,7 +400,7 @@ export default function ManageServicesScreen() {
       showToast("Service Added!", "success");
     } catch (e) {
       console.log(e);
-      showToast("Failed to add service", "error");
+      showToast(getErrorMessage(e, "Failed to add service"), "error");
     } finally {
       setAddingService(false);
     }
@@ -395,7 +424,10 @@ export default function ManageServicesScreen() {
               setServices(res.data.services);
               showToast("Service deleted", "success");
             } catch (e) {
-              showToast("Failed to delete service", "error");
+              showToast(
+                getErrorMessage(e, "Failed to delete service"),
+                "error",
+              );
             }
           },
         },
@@ -414,7 +446,7 @@ export default function ManageServicesScreen() {
       setShop(res.data);
       setServices(res.data.services);
     } catch (e) {
-      showToast("Failed to update status", "error");
+      showToast(getErrorMessage(e, "Failed to update status"), "error");
     }
   };
 
@@ -434,13 +466,25 @@ export default function ManageServicesScreen() {
             styles.iconBtn,
             { backgroundColor: colors.card, borderColor: colors.border },
           ]}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
         >
           <ChevronLeft size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.text }]}>
-          {shop ? "Manage Shop" : "Create Shop"}
+          {shop || myShopId ? "Manage Shop" : "Create Shop"}
         </Text>
       </View>
+
+      {loadFailed ? (
+        <OwnerFailed
+          title="Your shop details did not load"
+          onRetry={() => {
+            setLoading(true);
+            fetchShop();
+          }}
+        />
+      ) : null}
 
       {/* TABS */}
       {shop && (
@@ -516,12 +560,9 @@ export default function ManageServicesScreen() {
         </View>
       )}
 
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 40 }}
-        showsVerticalScrollIndicator={false}
-      >
+      <OwnerFormScroll contentContainerStyle={{ paddingBottom: 40 }}>
         {/* --- SECTION 1: SHOP DETAILS --- */}
-        {(activeTab === "details" || !shop) && (
+        {!loadFailed && (activeTab === "details" || !shop) && (
           <FadeInView>
             <View style={styles.section}>
               {!shop && (
@@ -656,6 +697,16 @@ export default function ManageServicesScreen() {
                     Use GPS Location
                   </Text>
                 </TouchableOpacity>
+                <OwnerLocationNote
+                  state={
+                    !coords
+                      ? "none"
+                      : coords.lat === shop?.coordinates?.lat &&
+                          coords.lng === shop?.coordinates?.lng
+                        ? "saved"
+                        : "found"
+                  }
+                />
 
                 <Text
                   style={[
@@ -841,6 +892,7 @@ export default function ManageServicesScreen() {
                     </Text>
                   </View>
                   <Switch
+                    accessibilityLabel="Auto approve"
                     value={autoApprove}
                     onValueChange={setAutoApprove}
                     trackColor={{ false: colors.border, true: colors.tint }}
@@ -913,7 +965,7 @@ export default function ManageServicesScreen() {
                           }
                         />
                       </View>
-                      <View style={{ flex: 1 }}>
+                      <View style={styles.serviceText}>
                         <Text
                           style={[
                             styles.serviceName,
@@ -957,14 +1009,13 @@ export default function ManageServicesScreen() {
                               gap: 4,
                             }}
                           >
-                            <IndianRupee size={12} color={colors.textMuted} />
                             <Text
                               style={[
                                 styles.serviceDetails,
                                 { color: colors.textMuted },
                               ]}
                             >
-                              {item.price}
+                              {formatMoney(item.price)}
                             </Text>
                           </View>
                         </View>
@@ -975,9 +1026,11 @@ export default function ManageServicesScreen() {
                           flexDirection: "row",
                           alignItems: "center",
                           gap: 12,
+                          marginLeft: "auto",
                         }}
                       >
                         <Switch
+                          accessibilityLabel={`${item.name} can be booked`}
                           value={item.isAvailable !== false}
                           onValueChange={() =>
                             handleToggleService(
@@ -997,6 +1050,8 @@ export default function ManageServicesScreen() {
                         />
                         <TouchableOpacity
                           onPress={() => handleDeleteService(item._id)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${item.name}`}
                         >
                           <Trash2 size={20} color="#ef4444" />
                         </TouchableOpacity>
@@ -1066,7 +1121,7 @@ export default function ManageServicesScreen() {
                       ]}
                       placeholder="350"
                       placeholderTextColor={colors.textMuted}
-                      keyboardType="numeric"
+                      keyboardType="decimal-pad"
                       value={newServicePrice}
                       onChangeText={setNewServicePrice}
                     />
@@ -1109,7 +1164,20 @@ export default function ManageServicesScreen() {
             </View>
           </FadeInView>
         )}
-      </ScrollView>
+      </OwnerFormScroll>
+
+      <AdminSheet
+        visible={askLocation}
+        title="Create without a location?"
+        text="Customers searching nearby will not find your shop. Tap Use GPS Location at the shop to add it, now or later."
+        confirmLabel="Go on"
+        onConfirm={() => {
+          withoutLocation.current = true;
+          setAskLocation(false);
+          saveShop();
+        }}
+        onClose={() => setAskLocation(false)}
+      />
     </View>
   );
 }
@@ -1226,8 +1294,12 @@ const styles = StyleSheet.create({
   placeholderImage: { flex: 1, justifyContent: "center", alignItems: "center" },
 
   // Service Item
+  // The switch moves to its own line when the name needs the room.
+  serviceText: { flexGrow: 1, flexShrink: 1, flexBasis: 96, marginRight: 8 },
   serviceItem: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: 8,
     alignItems: "center",
     padding: 16,
     marginBottom: 10,

@@ -44,7 +44,12 @@ import {
   formatServices,
   getPrice,
 } from "../../../utils/bookingDisplay";
-import { formatLocalDate } from "../../../utils/date";
+import {
+  formatLocalDate,
+  getIndiaDay,
+  indiaToday,
+  parseDay,
+} from "../../../utils/date";
 
 const FIRST_ROWS = 5;
 
@@ -75,6 +80,7 @@ export default function AdminShop() {
   const shops = useAdminFetch<any[]>("/admin/shops", []);
   const bookings = useAdminFetch<any[]>(`/admin/shops/${id}/bookings`, []);
   const [showAll, setShowAll] = useState(false);
+  const [refreshes, setRefreshes] = useState(0);
 
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -134,6 +140,7 @@ export default function AdminShop() {
             onRefresh={() => {
               bookings.load();
               shops.refresh();
+              setRefreshes((n) => n + 1);
             }}
             tintColor={colors.textMuted}
           />
@@ -187,7 +194,11 @@ export default function AdminShop() {
                 />
               </AdminGroup>
 
-              <Earnings shopId={id} createdAt={shop.createdAt} />
+              <Earnings
+                shopId={id}
+                createdAt={shop.createdAt}
+                refreshes={refreshes}
+              />
 
               <AdminSection
                 title="Latest bookings"
@@ -309,12 +320,12 @@ export default function AdminShop() {
           suspended
             ? undefined
             : {
-                label: "Reason, shown to the owner",
+                label: "Reason",
                 value: reason,
                 onChange: setReason,
                 placeholder: "For example: repeated complaints",
                 multiline: true,
-                maxLength: 300,
+                maxLength: 200,
               }
         }
         onConfirm={submit}
@@ -336,7 +347,7 @@ const RANGES: { key: RangeKey; label: string }[] = [
 ];
 
 const getRange = (key: RangeKey, createdAt?: string): [Date, Date] => {
-  const now = new Date();
+  const now = parseDay(getIndiaDay()) || new Date();
   const month = startOfMonth(now);
   switch (key) {
     case "week":
@@ -349,7 +360,11 @@ const getRange = (key: RangeKey, createdAt?: string): [Date, Date] => {
     case "year":
       return [startOfYear(now), now];
     case "all":
-      return [createdAt ? new Date(createdAt) : new Date(2020, 0, 1), now];
+      return [
+        (createdAt && parseDay(indiaToday(Date.parse(createdAt)))) ||
+          new Date(2020, 0, 1),
+        now,
+      ];
     default:
       return [month, now];
   }
@@ -358,9 +373,12 @@ const getRange = (key: RangeKey, createdAt?: string): [Date, Date] => {
 function Earnings({
   shopId,
   createdAt,
+  refreshes,
 }: {
   shopId: string;
   createdAt?: string;
+  /** Goes up each time the page is pulled down. */
+  refreshes: number;
 }) {
   const { colors } = useTheme();
   const [range, setRange] = useState<RangeKey>("month");
@@ -389,7 +407,7 @@ function Earnings({
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, refreshes]);
 
   const choose = (key: RangeKey) => {
     setRange(key);

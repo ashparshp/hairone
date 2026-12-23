@@ -40,12 +40,42 @@ import { useTheme } from "../../context/ThemeContext";
 import { Spacing } from "../../constants/Spacing";
 import api from "../../services/api";
 import type { Barber } from "../../types";
+import { getIndiaDay, parseDay } from "../../utils/date";
 import { getMyShopId } from "../../utils/shop";
+
+const WEEKDAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+/** A date with its own hours counts before the weekday. */
+const isDayOff = (barber: any) => {
+  const today = getIndiaDay();
+  const special = barber.specialHours?.find((s: any) =>
+    s.date?.startsWith(today),
+  );
+  if (special) return special.isOpen === false;
+  const weekday = WEEKDAYS[parseDay(today)?.getDay() ?? 0];
+  return (
+    barber.weeklySchedule?.find((w: any) => w.day === weekday)?.isOpen === false
+  );
+};
+
+const getDuty = (barber: any) => {
+  if (!barber.isAvailable) return "Off";
+  return isDayOff(barber) ? "Day off" : "On duty";
+};
 
 export default function DashboardScreen() {
   const { user, refreshUser } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const router = useRouter();
+  const shopId = getMyShopId(user);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [shop, setShop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -53,8 +83,6 @@ export default function DashboardScreen() {
   const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchShopData = useCallback(async () => {
-    const shopId = getMyShopId(user);
-
     if (!shopId) {
       setLoading(false);
       return;
@@ -72,7 +100,7 @@ export default function DashboardScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user?.myShopId]);
+  }, [shopId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -86,7 +114,7 @@ export default function DashboardScreen() {
     fetchShopData();
   };
 
-  const waitingForShop = !shop && !!getMyShopId(user) && !loadFailed;
+  const waitingForShop = !shop && !!shopId && !loadFailed;
 
   if (loading || (waitingForShop && user?.applicationStatus !== "suspended")) {
     return (
@@ -176,7 +204,7 @@ export default function DashboardScreen() {
     );
   }
 
-  if (!shop && getMyShopId(user)) {
+  if (!shop && shopId) {
     return (
       <OwnerScreen>
         <View style={styles.welcomeContainer}>
@@ -273,7 +301,10 @@ export default function DashboardScreen() {
         <OwnerHeroCard
           title={shop.name}
           subtitle={shop.address}
-          badge={<OwnerRatingBadge rating={shop.rating ?? "—"} />}
+          badge={
+            // A new shop has no rating yet.
+            shop.rating > 0 ? <OwnerRatingBadge rating={shop.rating} /> : null
+          }
         />
 
         <View>
@@ -384,8 +415,8 @@ export default function DashboardScreen() {
 
                     <View style={styles.teamRight}>
                       <OwnerStatusBadge
-                        label={(item as any).isAvailable ? "On duty" : "Off"}
-                        tone={(item as any).isAvailable ? "success" : "neutral"}
+                        label={getDuty(item)}
+                        tone={getDuty(item) === "On duty" ? "success" : "neutral"}
                       />
                       <View
                         style={[

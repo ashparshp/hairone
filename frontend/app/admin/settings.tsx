@@ -42,25 +42,30 @@ const EXAMPLE = 500;
 const toForm = (config: any): Form => ({
   commission: String(config?.adminCommissionRate ?? 10),
   discount: String(config?.userDiscountRate ?? 0),
-  // The server falls back to 5 when this is empty or zero.
-  cash: String(config?.maxCashBookingsPerMonth || 5),
+  // Without the walk-in setting the server reads zero as 5.
+  cash: String(
+    (config?.chargeWalkIns === undefined
+      ? config?.maxCashBookingsPerMonth || 5
+      : config.maxCashBookingsPerMonth) ?? 5,
+  ),
   walkIns: config?.chargeWalkIns,
 });
 
 const toNumber = (text: string) =>
   /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN;
 
-const getProblem = ({ commission, discount, cash }: Form) => {
+const getProblem = ({ commission, discount, cash, walkIns }: Form) => {
   const rate = toNumber(commission);
   const off = toNumber(discount);
   const limit = toNumber(cash);
+  const least = walkIns === undefined ? 1 : 0;
   if (!(rate >= 0 && rate <= 100)) return "Commission must be from 0 to 100.";
   if (!(off >= 0 && off <= 100)) return "Discount must be from 0 to 100.";
   if (off > rate) {
     return "The discount comes out of your commission, so it cannot be higher.";
   }
-  if (!(Number.isInteger(limit) && limit >= 1 && limit <= 100)) {
-    return "Pay at salon limit must be a whole number from 1 to 100.";
+  if (!(Number.isInteger(limit) && limit >= least && limit <= 100)) {
+    return `Pay at salon limit must be a whole number from ${least} to 100.`;
   }
   return "";
 };

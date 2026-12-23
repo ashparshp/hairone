@@ -247,7 +247,7 @@ type AdminRowProps = {
 
 export function AdminRow({
   title,
-  titleLines = 1,
+  titleLines = 2,
   subtitle,
   note,
   noteTone = "muted",
@@ -274,7 +274,7 @@ export function AdminRow({
         {subtitle ? (
           <Text
             style={[styles.rowSub, { color: colors.textMuted }]}
-            numberOfLines={1}
+            numberOfLines={2}
           >
             {subtitle}
           </Text>
@@ -282,7 +282,7 @@ export function AdminRow({
         {note ? (
           <Text
             style={[styles.rowSub, { color: toneColor(noteTone) }]}
-            numberOfLines={1}
+            numberOfLines={3}
           >
             {note}
           </Text>
@@ -682,7 +682,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  infoLabel: { fontSize: 15 },
+  infoLabel: { flexShrink: 1, fontSize: 15 },
   infoValue: {
     flexShrink: 1,
     fontSize: 15,

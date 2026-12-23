@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -7,16 +7,16 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  ScrollView,
   Modal,
   Platform,
   KeyboardAvoidingView,
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { FadeInView } from "../../components/AnimatedViews";
+import { OwnerFormScroll } from "../../components/owner/OwnerUI";
 import { UserAvatar } from "../../components/UserAvatar";
 import {
   LogOut,
@@ -41,6 +41,14 @@ import {
 import Constants from "expo-constants";
 import api from "../../services/api";
 import * as ImagePicker from "expo-image-picker";
+import { getErrorMessage } from "../../utils/adminDisplay";
+import { getMyShopId } from "../../utils/shop";
+
+const SHOP_TYPES = [
+  { key: "male", label: "Men" },
+  { key: "female", label: "Women" },
+  { key: "unisex", label: "Everyone" },
+];
 
 export default function ProfileScreen() {
   const { user, logout, login, token, refreshUser } = useAuth();
@@ -51,9 +59,17 @@ export default function ProfileScreen() {
   const [applying, setApplying] = useState(false);
   const [bizName, setBizName] = useState(user?.businessName || "");
   const [ownerName, setOwnerName] = useState(user?.name || "");
+  const [bizAddress, setBizAddress] = useState("");
+  const [bizType, setBizType] = useState("unisex");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDraftSyncing, setIsDraftSyncing] = useState(false);
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
+  const [draftFailed, setDraftFailed] = useState(false);
+  const [draftTry, setDraftTry] = useState(0);
+  // The draft as the server has it, so only changes are sent.
+  const savedDraft = useRef<Record<string, string>>({});
+  // Once something is typed, loaded values no longer replace it.
+  const formEdited = useRef(false);
 
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editName, setEditName] = useState(user?.name || "");
@@ -70,7 +86,15 @@ export default function ProfileScreen() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const logoutResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // An approval or rejection made meanwhile shows up when the tab is opened.
+  useFocusEffect(
+    useCallback(() => {
+      refreshUser();
+    }, [refreshUser]),
+  );
+
   useEffect(() => {
+    if (formEdited.current) return;
     setOwnerName(user?.name || "");
     setBizName(user?.businessName || "");
   }, [user?.name, user?.businessName]);
@@ -85,6 +109,7 @@ export default function ProfileScreen() {
         return;
       }
 
+      setDraftFailed(false);
       try {
         const res = await api.get("/admin/application-draft");
         if (!isMounted || !res.data) return;
@@ -92,18 +117,29 @@ export default function ProfileScreen() {
         const draft = res.data.draft || {};
         const defaults = res.data.defaults || {};
 
-        setOwnerName(draft.ownerName || defaults.ownerName || user.name || "");
-        setBizName(
-          draft.businessName ||
+        const loaded = {
+          ownerName:
+            draft.ownerName || defaults.ownerName || user.name || "",
+          businessName:
+            draft.businessName ||
             draft.shopName ||
             defaults.businessName ||
             user.businessName ||
             "",
-        );
+          address: draft.address || "",
+          shopType: draft.shopType || "unisex",
+        };
+        // A type nobody chose yet still has to be sent with the application.
+        savedDraft.current = { ...loaded, shopType: draft.shopType || "" };
+        if (!formEdited.current) {
+          setOwnerName(loaded.ownerName);
+          setBizName(loaded.businessName);
+          setBizAddress(loaded.address);
+          setBizType(loaded.shopType);
+        }
+        setIsDraftLoaded(true);
       } catch (e) {
-        // Keep existing local state on failure.
-      } finally {
-        if (isMounted) setIsDraftLoaded(true);
+        if (isMounted) setDraftFailed(true);
       }
     };
 
@@ -112,7 +148,31 @@ export default function ProfileScreen() {
     return () => {
       isMounted = false;
     };
-  }, [user?._id]);
+  }, [user?._id, draftTry]);
+
+  const getDraftChanges = () => {
+    const form: Record<string, string> = {
+      ownerName: ownerName.trim(),
+      businessName: bizName.trim(),
+      address: bizAddress.trim(),
+      shopType: bizType,
+    };
+    return Object.fromEntries(
+      Object.entries(form).filter(
+        ([key, value]) => value !== savedDraft.current[key],
+      ),
+    );
+  };
+
+  const saveDraft = async (changes: Record<string, string>) => {
+    await api.put("/admin/application-draft", {
+      ...changes,
+      ...(changes.businessName !== undefined && {
+        shopName: changes.businessName,
+      }),
+    });
+    savedDraft.current = { ...savedDraft.current, ...changes };
+  };
 
   useEffect(() => {
     if (!isDraftLoaded) return;
@@ -120,18 +180,14 @@ export default function ProfileScreen() {
     if (!user) return;
     if (user.role === "owner" && user.myShopId) return;
 
-    const trimmedOwner = ownerName.trim();
-    const trimmedBusiness = bizName.trim();
-    if (!trimmedOwner && !trimmedBusiness) return;
+    if (isSubmitting || !formEdited.current) return;
+    const changes = getDraftChanges();
+    if (!Object.keys(changes).length) return;
 
     const timer = setTimeout(async () => {
       try {
         setIsDraftSyncing(true);
-        await api.put("/admin/application-draft", {
-          ownerName: trimmedOwner,
-          businessName: trimmedBusiness,
-          shopName: trimmedBusiness,
-        });
+        await saveDraft(changes);
       } catch (e) {
         // Silent autosave failure; user can still submit explicitly.
       } finally {
@@ -143,7 +199,10 @@ export default function ProfileScreen() {
   }, [
     ownerName,
     bizName,
+    bizAddress,
+    bizType,
     applying,
+    isSubmitting,
     isDraftLoaded,
     user?._id,
     user?.role,
@@ -208,8 +267,21 @@ export default function ProfileScreen() {
       showToast("Please enter Shop Name and Your Name", "error");
       return;
     }
+    if (!bizAddress.trim()) {
+      showToast("Please enter the address of your shop", "error");
+      return;
+    }
+    if (isSubmitting) return;
     setIsSubmitting(true);
     try {
+      // The address and type reach the review through the draft.
+      const { address, shopType } = getDraftChanges();
+      if (address !== undefined || shopType !== undefined) {
+        await saveDraft({
+          ...(address !== undefined && { address }),
+          ...(shopType !== undefined && { shopType }),
+        });
+      }
       const res = await api.post("/admin/apply", {
         businessName: cleanBusinessName,
         ownerName: cleanOwnerName,
@@ -218,8 +290,9 @@ export default function ProfileScreen() {
       await refreshUser();
       showToast("Application Submitted!", "success");
       setApplying(false);
+      formEdited.current = false;
     } catch (e) {
-      showToast("Application failed", "error");
+      showToast(getErrorMessage(e, "Application failed"), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -232,7 +305,7 @@ export default function ProfileScreen() {
       if (token) login(token, res.data.user);
       showToast("Re-application Submitted!", "success");
     } catch (e) {
-      showToast("Re-application failed", "error");
+      showToast(getErrorMessage(e, "Re-application failed"), "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -289,6 +362,15 @@ export default function ProfileScreen() {
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  // Rejected without a shop yet: the details can be corrected first.
+  const canCorrect =
+    user?.applicationStatus === "rejected" && !getMyShopId(user);
+
+  const edit = (set: (value: string) => void) => (value: string) => {
+    formEdited.current = true;
+    set(value);
   };
 
   const MenuItem = ({
@@ -370,7 +452,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <ScrollView
+    <OwnerFormScroll
       style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={{ paddingBottom: 100 }}
     >
@@ -394,6 +476,8 @@ export default function ProfileScreen() {
               setFormError("");
               setEditModalVisible(true);
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Edit profile"
           >
             <Edit2 size={12} color={colors.buttonText} />
           </TouchableOpacity>
@@ -460,8 +544,56 @@ export default function ProfileScreen() {
 
       <FadeInView>
         <View style={styles.section}>
-          {/* 1. New Application (Status: None) */}
-          {user?.role === "user" && user?.applicationStatus === "none" && (
+          {/* Rejected or Suspended */}
+          {(user?.applicationStatus === "rejected" ||
+            user?.applicationStatus === "suspended") && (
+            <View
+              style={[
+                styles.statusCard,
+                { backgroundColor: colors.card, borderColor: "#ef4444" },
+                canCorrect && applying && { marginBottom: 12 },
+              ]}
+            >
+              <ShieldAlert size={24} color="#ef4444" />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.statusTitle, { color: colors.text }]}>
+                  {user.applicationStatus === "rejected"
+                    ? "Application Rejected"
+                    : "Account Suspended"}
+                </Text>
+                <Text style={[styles.statusSub, { color: colors.textMuted }]}>
+                  {(user.applicationStatus === "rejected"
+                    ? user.applicationRejectionReason
+                    : user.suspensionReason) ||
+                    "Please contact support for more details."}
+                </Text>
+                {canCorrect && applying ? null : (
+                  <TouchableOpacity
+                    style={[
+                      styles.saveBtn,
+                      { backgroundColor: "#ef4444", marginTop: 12 },
+                    ]}
+                    onPress={() =>
+                      canCorrect ? setApplying(true) : handleReapply()
+                    }
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? (
+                      <ActivityIndicator color="white" />
+                    ) : (
+                      <Text style={{ color: "white", fontWeight: "bold" }}>
+                        Re-Apply
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* 1. New Application, or one corrected after a rejection */}
+          {((user?.role === "user" && user?.applicationStatus === "none") ||
+            (canCorrect && applying)) && (
             <View style={[styles.promoCard, { backgroundColor: colors.tint }]}>
               {!applying ? (
                 <View
@@ -497,20 +629,71 @@ export default function ProfileScreen() {
                       Saving draft...
                     </Text>
                   )}
+                  {draftFailed && (
+                    <TouchableOpacity
+                      style={styles.draftRetry}
+                      onPress={() => setDraftTry((n) => n + 1)}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.inputLabelDark}>
+                        Your saved details did not load. Try again
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                   <Text style={styles.inputLabelDark}>Owner Name</Text>
                   <TextInput
                     style={styles.inputLight}
                     value={ownerName}
-                    onChangeText={setOwnerName}
+                    onChangeText={edit(setOwnerName)}
                     placeholder="Your Full Name"
+                    placeholderTextColor="#64748b"
+                    accessibilityLabel="Owner name"
                   />
                   <Text style={styles.inputLabelDark}>Shop Name</Text>
                   <TextInput
                     style={styles.inputLight}
                     value={bizName}
-                    onChangeText={setBizName}
+                    onChangeText={edit(setBizName)}
                     placeholder="Business Name"
+                    placeholderTextColor="#64748b"
+                    accessibilityLabel="Shop name"
                   />
+                  <Text style={styles.inputLabelDark}>Shop Address</Text>
+                  <TextInput
+                    style={styles.inputLight}
+                    value={bizAddress}
+                    onChangeText={edit(setBizAddress)}
+                    placeholder="Street, area and city"
+                    placeholderTextColor="#64748b"
+                    accessibilityLabel="Shop address"
+                    maxLength={300}
+                    multiline
+                  />
+                  <Text style={styles.inputLabelDark}>Shop For</Text>
+                  <View style={styles.shopTypes}>
+                    {SHOP_TYPES.map(({ key, label }) => (
+                      <TouchableOpacity
+                        key={key}
+                        style={[
+                          styles.shopType,
+                          bizType === key && styles.shopTypeOn,
+                        ]}
+                        onPress={() => edit(setBizType)(key)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: bizType === key }}
+                      >
+                        <Text
+                          style={{
+                            color: bizType === key ? "white" : "#0f172a",
+                            fontWeight: "600",
+                            fontSize: 13,
+                          }}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                   <View
                     style={{ flexDirection: "row", gap: 10, marginTop: 12 }}
                   >
@@ -526,6 +709,7 @@ export default function ProfileScreen() {
                         { backgroundColor: "#0f172a", flex: 1 },
                       ]}
                       onPress={handleApply}
+                      disabled={isSubmitting}
                     >
                       {isSubmitting ? (
                         <ActivityIndicator color="white" />
@@ -571,48 +755,7 @@ export default function ProfileScreen() {
             </View>
           )}
 
-          {/* 3. Rejected or Suspended */}
-          {(user?.applicationStatus === "rejected" ||
-            user?.applicationStatus === "suspended") && (
-            <View
-              style={[
-                styles.statusCard,
-                { backgroundColor: colors.card, borderColor: "#ef4444" },
-              ]}
-            >
-              <ShieldAlert size={24} color="#ef4444" />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.statusTitle, { color: colors.text }]}>
-                  {user.applicationStatus === "rejected"
-                    ? "Application Rejected"
-                    : "Account Suspended"}
-                </Text>
-                <Text style={[styles.statusSub, { color: colors.textMuted }]}>
-                  {(user.applicationStatus === "rejected"
-                    ? user.applicationRejectionReason
-                    : user.suspensionReason) ||
-                    "Please contact support for more details."}
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.saveBtn,
-                    { backgroundColor: "#ef4444", marginTop: 12 },
-                  ]}
-                  onPress={handleReapply}
-                >
-                  {isSubmitting ? (
-                    <ActivityIndicator color="white" />
-                  ) : (
-                    <Text style={{ color: "white", fontWeight: "bold" }}>
-                      Re-Apply
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          {/* 4. Approved (Owner) */}
+          {/* 3. Approved (Owner) */}
           {user?.role === "owner" && user?.applicationStatus === "approved" && (
             <View
               style={[
@@ -833,7 +976,12 @@ export default function ProfileScreen() {
       </Modal>
 
       {/* Edit Profile Modal */}
-      <Modal visible={editModalVisible} transparent animationType="fade">
+      <Modal
+        visible={editModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditModalVisible(false)}
+      >
         <View style={styles.modalOverlay}>
           <FadeInView
             style={{ ...styles.modalContent, backgroundColor: colors.card }}
@@ -844,6 +992,8 @@ export default function ProfileScreen() {
               </Text>
               <TouchableOpacity
                 onPress={() => setEditModalVisible(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
                 style={[
                   styles.closeBtn,
                   { backgroundColor: theme === "dark" ? "#334155" : "#e2e8f0" },
@@ -985,7 +1135,7 @@ export default function ProfileScreen() {
         </View>
       </Modal>
 
-    </ScrollView>
+    </OwnerFormScroll>
   );
 }
 
@@ -1066,6 +1216,17 @@ const styles = StyleSheet.create({
     padding: 10,
     color: "#0f172a",
   },
+  draftRetry: { minHeight: 44, justifyContent: "center" },
+  shopTypes: { flexDirection: "row", gap: 8 },
+  shopType: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    backgroundColor: "white",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  shopTypeOn: { backgroundColor: "#0f172a" },
   actionBtn: {
     padding: 12,
     borderRadius: 8,

@@ -57,10 +57,14 @@ export default function AdminTicket() {
 
   const send = async () => {
     if (!canSend) return;
+    const sent = reply;
     setSending(true);
     try {
-      await api.post(`/support/${id}/reply`, { text: reply.trim() });
-      setReply("");
+      await api.post(`/support/${id}/reply`, { text: sent.trim() });
+      // Keep what was typed while this was on its way.
+      setReply((current) =>
+        current.startsWith(sent) ? current.slice(sent.length).trimStart() : current,
+      );
       await Promise.all([ticket.load(), tickets.load()]);
     } catch (e) {
       showToast(getErrorMessage(e, "Your reply was not sent"), "error");

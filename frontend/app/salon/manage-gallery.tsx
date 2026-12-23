@@ -15,20 +15,23 @@ import { useAuth } from '../../context/AuthContext';
 import { RemoteImage } from '../../components/RemoteImage';
 import { useTheme } from '../../context/ThemeContext';
 import api from '../../services/api';
+import { getErrorMessage } from '../../utils/adminDisplay';
 import { getTargetShopId } from '../../utils/shop';
 import { ChevronLeft, Trash2, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { FadeInView } from '../../components/AnimatedViews';
+import { OwnerFailed } from '../../components/owner/OwnerUI';
 
 export default function ManageGalleryScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { user } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
 
   const targetShopId = getTargetShopId(user, params.shopId as string | string[] | undefined);
 
   const [gallery, setGallery] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
 
@@ -41,12 +44,13 @@ export default function ManageGalleryScreen() {
       setLoading(false);
       return;
     }
+    setFailed(false);
     try {
       const res = await api.get(`/shops/${targetShopId}`);
       setGallery(res.data.shop.gallery || []);
     } catch (e) {
       console.log(e);
-      Alert.alert("Error", "Failed to load gallery");
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -92,7 +96,7 @@ export default function ManageGalleryScreen() {
       Alert.alert("Success", "Image uploaded successfully");
     } catch (e: any) {
       console.log("Upload Error:", e);
-      Alert.alert("Error", "Failed to upload image");
+      Alert.alert("Error", getErrorMessage(e, "Failed to upload image"));
     } finally {
       setUploading(false);
     }
@@ -115,7 +119,7 @@ export default function ManageGalleryScreen() {
               setGallery(res.data.gallery || []);
             } catch (e) {
               console.log("Delete Error:", e);
-              Alert.alert("Error", "Failed to delete image");
+              Alert.alert("Error", getErrorMessage(e, "Failed to delete image"));
             }
           }
         }
@@ -132,6 +136,8 @@ export default function ManageGalleryScreen() {
       <TouchableOpacity
         style={styles.deleteBtn}
         onPress={() => handleDeleteImage(item)}
+        accessibilityRole="button"
+        accessibilityLabel="Delete photo"
       >
         <Trash2 size={16} color="white" />
       </TouchableOpacity>
@@ -141,7 +147,7 @@ export default function ManageGalleryScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <ChevronLeft size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.text }]}>Manage Gallery</Text>
@@ -151,6 +157,11 @@ export default function ManageGalleryScreen() {
         <View style={styles.center}>
           <ActivityIndicator color={colors.tint} />
         </View>
+      ) : failed ? (
+        <OwnerFailed
+          title="The gallery did not load"
+          onRetry={() => { setLoading(true); fetchGallery(); }}
+        />
       ) : (
         <FadeInView style={{ flex: 1 }}>
           <FlatList
@@ -173,6 +184,8 @@ export default function ManageGalleryScreen() {
         style={[styles.fab, { backgroundColor: colors.buttonBackground }]}
         onPress={handleAddImage}
         disabled={uploading}
+        accessibilityRole="button"
+        accessibilityLabel="Add photo"
       >
         {uploading ? (
           <ActivityIndicator color={colors.buttonText} />
@@ -182,7 +195,7 @@ export default function ManageGalleryScreen() {
       </TouchableOpacity>
 
       {/* Image Viewer Modal */}
-      <Modal visible={!!selectedImage} transparent={true} animationType="fade">
+      <Modal visible={!!selectedImage} transparent={true} animationType="fade" onRequestClose={() => setSelectedImage(null)}>
         <View style={styles.modalOverlay}>
           <TouchableOpacity style={styles.closeArea} onPress={() => setSelectedImage(null)} />
           

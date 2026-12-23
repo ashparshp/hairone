@@ -1,12 +1,16 @@
 import React from "react";
 import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  type ScrollViewProps,
   type ViewStyle,
 } from "react-native";
-import { ChevronLeft } from "lucide-react-native";
+import { ChevronLeft, MapPin } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import type { AppColors } from "../../constants/Colors";
 import { Spacing } from "../../constants/Spacing";
@@ -29,6 +33,75 @@ export function OwnerScreen({ children, style }: OwnerScreenProps) {
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }, style]}>
       {children}
+    </View>
+  );
+}
+
+type OwnerFormScrollProps = ScrollViewProps & {
+  ref?: React.Ref<ScrollView>;
+};
+
+/** A scrolling form that stays above the keyboard. */
+export function OwnerFormScroll({ ref, ...props }: OwnerFormScrollProps) {
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <ScrollView
+        ref={ref}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        {...props}
+      />
+    </KeyboardAvoidingView>
+  );
+}
+
+type OwnerFailedProps = {
+  title: string;
+  onRetry: () => void;
+};
+
+export function OwnerFailed({ title, onRetry }: OwnerFailedProps) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.failed}>
+      <Text style={[styles.failedTitle, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.failedText, { color: colors.textMuted }]}>
+        Check your connection and try again.
+      </Text>
+      <TouchableOpacity
+        onPress={onRetry}
+        style={[styles.retry, { backgroundColor: colors.buttonBackground }]}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+      >
+        <Text style={[styles.retryText, { color: colors.buttonText }]}>
+          Try again
+        </Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+/** Says whether customers nearby can find the shop. */
+export function OwnerLocationNote({
+  state,
+}: {
+  state: "none" | "found" | "saved";
+}) {
+  const { colors } = useTheme();
+  const text = {
+    none: "No location yet. Customers searching nearby will not find your shop.",
+    found: "Location found. It is saved together with your shop.",
+    saved: "Location saved. Customers nearby can find your shop.",
+  }[state];
+  const color = state === "none" ? colors.statusWarning : colors.statusSuccess;
+  return (
+    <View style={styles.locationNote}>
+      <MapPin size={14} color={color} />
+      <Text style={[styles.locationText, { color }]}>{text}</Text>
     </View>
   );
 }
@@ -59,6 +132,8 @@ export function OwnerScreenHeader({
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
             activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
           >
             <ChevronLeft size={22} color={colors.text} />
           </TouchableOpacity>
@@ -222,6 +297,8 @@ export function OwnerFilterChip({ label, active, onPress }: OwnerFilterChipProps
         },
       ]}
       activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
     >
       <Text
         style={[
@@ -367,13 +444,54 @@ export const ownerStyles = StyleSheet.create({
     gap: Spacing.md,
   },
   gridItem: {
-    width: "48.5%",
+    flexBasis: "45%",
+    flexGrow: 1,
   },
 });
 
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  failed: {
+    alignItems: "center",
+    paddingHorizontal: Spacing.xxl,
+    paddingTop: 60,
+  },
+  failedTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  failedText: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6,
+    textAlign: "center",
+  },
+  retry: {
+    minHeight: 48,
+    minWidth: 140,
+    marginTop: Spacing.xl,
+    paddingHorizontal: Spacing.xxl,
+    borderRadius: Spacing.round.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  retryText: {
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  locationNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginBottom: Spacing.lg,
+  },
+  locationText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
   headerRow: {
     flexDirection: "row",
@@ -457,7 +575,9 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
   },
   gridAction: {
-    width: "48.5%",
+    // Leaves room for the gap, so two always fit in a row.
+    flexBasis: "45%",
+    flexGrow: 1,
     borderRadius: Spacing.round.lg,
     borderWidth: 1,
     padding: Spacing.lg,

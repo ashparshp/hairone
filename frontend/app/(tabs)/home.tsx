@@ -127,7 +127,8 @@ export default function HomeScreen() {
       if (location) {
           params.append('lat', location.coords.latitude.toString());
           params.append('lng', location.coords.longitude.toString());
-          params.append('radius', distanceFilter.toString());
+          // The end of the slider means any distance.
+          if (distanceFilter < 10) params.append('radius', distanceFilter.toString());
       }
 
       if (searchQuery) {
