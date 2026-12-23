@@ -42,6 +42,7 @@ import {
 } from "lucide-react-native";
 import Constants from "expo-constants";
 import api from "../../services/api";
+import { getServerFeatures } from "../../services/features";
 import * as ImagePicker from "expo-image-picker";
 import { getErrorMessage } from "../../utils/adminDisplay";
 import { getMyShopId } from "../../utils/shop";
@@ -89,6 +90,7 @@ export default function ProfileScreen() {
   // Shown inside the open window: a toast would be hidden behind it.
   const [formError, setFormError] = useState("");
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [accountKept, setAccountKept] = useState(false);
   const logoutResetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // An approval or rejection made meanwhile shows up when the tab is opened.
@@ -237,6 +239,7 @@ export default function ProfileScreen() {
   };
 
   const askDeleteAccount = () => {
+    void getServerFeatures().then((f) => setAccountKept(f.keepsAccounts));
     setConfirmLogout(false);
     setDeleteWord("");
     setFormError("");
@@ -928,11 +931,18 @@ export default function ProfileScreen() {
               Delete your account?
             </Text>
             <Text style={[styles.deleteText, { color: colors.textMuted }]}>
-              This is permanent. Upcoming bookings are cancelled
-              {user?.walletBalance
-                ? ` and your ₹${user.walletBalance.toFixed(2)} account credit is lost`
+              {accountKept
+                ? "Upcoming bookings are cancelled and you are logged out. Your details are kept. Logging in again with the same number opens the account again."
+                : `This is permanent. Upcoming bookings are cancelled${
+                    user?.walletBalance
+                      ? ` and your ₹${user.walletBalance.toFixed(2)} account credit is lost`
+                      : ""
+                  }.`}
+              {user?.role === "owner"
+                ? accountKept
+                  ? " Your salon closes, and unpaid commission is still owed."
+                  : " You will no longer be able to manage your salon."
                 : ""}
-              .{user?.role === "owner" ? " You will no longer be able to manage your salon." : ""}
             </Text>
             <TextInput
               style={[

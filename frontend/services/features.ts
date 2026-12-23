@@ -1,8 +1,16 @@
 import api from "./api";
 
-export type ServerFeatures = { notifications: boolean; whatsapp: boolean };
+export type ServerFeatures = {
+  notifications: boolean;
+  whatsapp: boolean;
+  keepsAccounts: boolean;
+};
 
-const NONE: ServerFeatures = { notifications: false, whatsapp: false };
+const NONE: ServerFeatures = {
+  notifications: false,
+  whatsapp: false,
+  keepsAccounts: false,
+};
 
 let known: ServerFeatures | null = null;
 let asking: Promise<ServerFeatures> | null = null;
@@ -14,6 +22,7 @@ async function ask(): Promise<ServerFeatures> {
     known = {
       notifications: data?.features?.notifications === true,
       whatsapp: data?.features?.whatsapp === true,
+      keepsAccounts: data?.features?.keepsAccounts === true,
     };
     return known;
   } catch {
