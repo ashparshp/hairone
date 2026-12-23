@@ -91,7 +91,14 @@ export const LocationProvider = ({
   const [location, setLocation] = useState<Location.LocationObject | null>(
     null,
   );
-  const [locationName, setLocationName] = useState("Locating...");
+  const [locationName, setName] = useState("Locating...");
+  // A copy for refreshLocation. If that function changed with the name, the
+  // start-up effect would run again and ask for permission twice.
+  const nameRef = useRef(locationName);
+  const setLocationName = useCallback((name: string) => {
+    nameRef.current = name;
+    setName(name);
+  }, []);
   const [isLocating, setIsLocating] = useState(false);
   const [hasAttemptedLocation, setHasAttemptedLocation] = useState(false);
   const [permissionGranted, setPermissionGranted] = useState(false);
@@ -137,7 +144,7 @@ export const LocationProvider = ({
         lastFetchedRef.current = Date.now();
 
         if (!force) {
-          if (!locationName || locationName === "Locating...") {
+          if (!nameRef.current || nameRef.current === "Locating...") {
             try {
               const address = await withTimeout(
                 Location.reverseGeocodeAsync(lastKnown.coords),
@@ -212,7 +219,7 @@ export const LocationProvider = ({
       setIsLocating(false);
       setHasAttemptedLocation(true);
     }
-  }, [locationName]);
+  }, [setLocationName]);
 
   // Start only after auth finishes so SecureStore isn't contended during splash
   useEffect(() => {
@@ -248,7 +255,7 @@ export const LocationProvider = ({
     return () => {
       mounted = false;
     };
-  }, [authLoading, refreshLocation]);
+  }, [authLoading, refreshLocation, setLocationName]);
 
   return (
     <LocationContext.Provider

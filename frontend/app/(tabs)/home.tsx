@@ -49,6 +49,7 @@ export default function HomeScreen() {
 
   const [rawShops, setRawShops] = useState([]); // Unfiltered API data
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const fetchSeq = React.useRef(0);
 
@@ -136,6 +137,7 @@ export default function HomeScreen() {
       const res = await api.get(`/shops?${params.toString()}`);
       if (seq !== fetchSeq.current) return;
       setRawShops(res.data);
+      setFailed(false);
       const coverUris = (Array.isArray(res.data) ? res.data : [])
         .map((shop: any) => {
           if (shop?._id && shop?.image) rememberShopCover(shop._id, shop.image);
@@ -148,6 +150,7 @@ export default function HomeScreen() {
     } catch (e) {
       if (seq !== fetchSeq.current) return;
       if (__DEV__) console.log("Error fetching shops:", e);
+      setFailed(true);
       showToast("Could not load salons", "error");
     } finally {
       if (seq === fetchSeq.current) {
@@ -372,6 +375,18 @@ export default function HomeScreen() {
             <View>
                {[1, 2, 3].map(i => <ShopCardSkeleton key={i} />)}
             </View>
+          ) : failed ? (
+            <View style={styles.emptyState}>
+              <AlertCircle size={48} color={isDark ? '#334155' : '#cbd5e1'} />
+              <Text style={[styles.emptyText, { color: isDark ? '#94a3b8' : '#64748b' }]}>Could not load salons. Check your connection.</Text>
+              <ScalePress
+                onPress={() => fetchShops()}
+                accessibilityRole="button"
+                style={[styles.retryBtn, { backgroundColor: colors.buttonBackground }]}
+              >
+                <Text style={{ color: colors.buttonText, fontWeight: '700' }}>Try again</Text>
+              </ScalePress>
+            </View>
           ) : (
             <View style={styles.emptyState}>
               <AlertCircle size={48} color={isDark ? '#334155' : '#cbd5e1'} />
@@ -571,6 +586,7 @@ const styles = StyleSheet.create({
     opacity: 1,
     width: '100%'
   },
+  retryBtn: { marginTop: 16, minHeight: 44, paddingHorizontal: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   emptyText: {
     marginTop: 12,
     fontSize: 14,

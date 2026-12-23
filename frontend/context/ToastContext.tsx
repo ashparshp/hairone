@@ -63,8 +63,8 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
         duration: 180,
         useNativeDriver: true,
       }),
-    ]).start(() => {
-      setVisible(false);
+    ]).start(({ finished }) => {
+      if (finished) setVisible(false); // a new message may have come in between
     });
   }, [opacity, translateY]);
 

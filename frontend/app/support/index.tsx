@@ -23,6 +23,8 @@ export default function SupportListScreen() {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Shown inside the window, because a toast would be hidden behind it.
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     fetchTickets();
@@ -40,8 +42,14 @@ export default function SupportListScreen() {
     }
   };
 
+  const openForm = () => {
+    setFormError('');
+    setCreateModal(true);
+  };
+
   const handleCreate = async () => {
-    if (!subject.trim() || !message.trim()) return showToast("Please fill all fields", "error");
+    if (!subject.trim() || !message.trim()) return setFormError('Please fill in both fields.');
+    setFormError('');
     setSubmitting(true);
     try {
       await api.post('/support', { subject, message });
@@ -49,8 +57,8 @@ export default function SupportListScreen() {
       setSubject(''); setMessage('');
       fetchTickets();
       showToast("Ticket Created", "success");
-    } catch (e) {
-      showToast("Failed to create ticket", "error");
+    } catch (e: any) {
+      setFormError(e.response?.data?.message || 'Could not send your ticket. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -91,11 +99,11 @@ export default function SupportListScreen() {
   return (
     <SafeAreaView style={[styles.container, {backgroundColor: colors.background}]} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
-         <TouchableOpacity onPress={() => router.back()} style={[styles.iconBtn, {backgroundColor: colors.card, borderColor: colors.border}]}>
+         <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" style={[styles.iconBtn, {backgroundColor: colors.card, borderColor: colors.border}]}>
             <ChevronLeft size={24} color={colors.text}/>
          </TouchableOpacity>
          <Text style={[styles.title, {color: colors.text}]}>Help & Support</Text>
-         <TouchableOpacity onPress={() => setCreateModal(true)} style={[styles.addBtn, {backgroundColor: colors.buttonBackground}]}>
+         <TouchableOpacity onPress={openForm} accessibilityRole="button" accessibilityLabel="New ticket" style={[styles.addBtn, {backgroundColor: colors.buttonBackground}]}>
              <Plus size={20} color={colors.buttonText} />
          </TouchableOpacity>
       </View>
@@ -118,7 +126,7 @@ export default function SupportListScreen() {
       )}
 
       {/* Create Modal */}
-      <Modal visible={createModal} transparent animationType="slide">
+      <Modal visible={createModal} transparent animationType="slide" onRequestClose={() => setCreateModal(false)}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             style={styles.modalOverlay}
@@ -144,6 +152,8 @@ export default function SupportListScreen() {
                     value={message}
                     onChangeText={setMessage}
                   />
+
+                  {formError ? <Text style={{ color: colors.statusDanger }} accessibilityRole="alert">{formError}</Text> : null}
 
                   <View style={{flexDirection:'row', gap: 10, marginTop: 24}}>
                       <TouchableOpacity style={[styles.btn, {backgroundColor: colors.border}]} onPress={() => setCreateModal(false)}>

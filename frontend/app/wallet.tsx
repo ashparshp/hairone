@@ -46,7 +46,7 @@ export default function WalletScreen() {
   const { user, refreshUser } = useAuth();
   const isDark = theme === "dark";
 
-  const [balance, setBalance] = useState(0);
+  const [balance, setBalance] = useState<number | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -208,7 +208,7 @@ export default function WalletScreen() {
           <Wallet size={22} color="#facc15" />
         </View>
         <Text style={styles.balanceLabel}>Available balance</Text>
-        <Text style={styles.balanceValue}>₹{balance.toFixed(2)}</Text>
+        <Text style={styles.balanceValue}>{balance === null ? "–" : `₹${balance.toFixed(2)}`}</Text>
         <Text style={styles.balanceHint}>
           Use at checkout on your next booking
         </Text>
