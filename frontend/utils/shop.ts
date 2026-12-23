@@ -29,12 +29,11 @@ export function getTargetShopId(
  * server already leaves out what is too soon, so only today needs a look.
  */
 export const isTimeStillOpen = (
-  shop: Pick<Shop, "minBookingNotice" | "bufferTime">,
+  shop: Pick<Shop, "minBookingNotice">,
   date: string,
   time: string,
   now: number,
 ): boolean => {
   if (date !== indiaToday(now)) return true;
-  const notice = (shop.minBookingNotice || 0) + (shop.bufferTime || 0);
-  return indiaMoment(date, time) > now + notice * 60000;
+  return indiaMoment(date, time) > now + (shop.minBookingNotice || 0) * 60000;
 };

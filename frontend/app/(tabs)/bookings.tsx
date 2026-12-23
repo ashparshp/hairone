@@ -139,8 +139,9 @@ export default function BookingsScreen() {
   // --- CANCELLATION LOGIC ---
   const initiateCancel = (booking: any) => {
     const hoursUntil = (indiaMoment(booking.date, booking.startTime) - Date.now()) / (1000 * 60 * 60);
-    // Until the salon has accepted, cancelling is never late.
-    const isLate = booking.status !== 'pending' && hoursUntil < 2;
+    // Until the salon has accepted, cancelling is never late. A visit it had
+    // accepted before it was moved counts as accepted.
+    const isLate = (booking.status !== 'pending' || booking.wasAccepted) && hoursUntil < 2;
     const rawCredit = getCancelCreditPreview(booking);
     // Match server: no wallet credit inside the 2-hour late window.
     const creditAmount = isLate ? 0 : rawCredit;

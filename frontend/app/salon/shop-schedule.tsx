@@ -251,10 +251,12 @@ export default function ShopScheduleScreen() {
       }
   };
 
-  const handleStatusUpdate = async (bookingId: string, newStatus: string, pin?: string) => {
+  const handleStatusUpdate = async (bookingId: string, newStatus: string, pin?: string, seen?: any) => {
       try {
           const payload: any = { status: newStatus };
           if (pin) payload.bookingKey = pin;
+          // The customer may change the time while the salon is looking.
+          if (seen) Object.assign(payload, { date: seen.date, startTime: seen.startTime });
 
           const res = await api.patch(`/bookings/${bookingId}/status`, payload);
           reload.current();
@@ -439,7 +441,7 @@ export default function ShopScheduleScreen() {
                 label="Approve"
                 tone="success"
                 icon={<Check size={14} color={colors.white} />}
-                onPress={() => confirmStatusUpdate(item._id, 'upcoming')}
+                onPress={() => handleStatusUpdate(item._id, 'upcoming', undefined, item)}
               />
               <OwnerActionButton
                 label="Reject"

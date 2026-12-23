@@ -24,8 +24,8 @@ import {
 import { toggleFavoriteShop } from '../../services/favorites';
 import { ChevronLeft, Star, Clock, Check, Calendar, User, Banknote, CreditCard, Heart, MapPin, MessageSquare, Plus, Image as ImageIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatLocalDate, listDays } from '../../utils/date';
-import { formatBookingDay, parseDay } from '../../utils/bookingDisplay';
+import { indiaToday, listDays } from '../../utils/date';
+import { formatBookingDay } from '../../utils/bookingDisplay';
 import { isTimeStillOpen } from '../../utils/shop';
 import { getBookingId } from '../../utils/ticket';
 import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
@@ -70,6 +70,7 @@ export default function ShopDetailsScreen() {
   // If we have partial data (name), don't show full page loading spinner
   const [loading, setLoading] = useState(!name);
   const [detailsLoading, setDetailsLoading] = useState(true);
+  const [detailsFailed, setDetailsFailed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitLockRef = useRef(false);
   const [config, setConfig] = useState({ userDiscountRate: 0, onlinePaymentsEnabled: false, razorpayKeyId: null as string | null });
@@ -78,7 +79,7 @@ export default function ShopDetailsScreen() {
   const [step, setStep] = useState(1); 
   const [selectedServices, setSelectedServices] = useState<any[]>([]); 
   const [selectedBarberId, setSelectedBarberId] = useState<string>('any'); 
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [pickedDay, setPickedDay] = useState(() => indiaToday(Date.now()));
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'online'>('cash');
   const [bookingType, setBookingType] = useState<'earliest' | 'schedule'>('earliest'); 
@@ -91,6 +92,7 @@ export default function ShopDetailsScreen() {
 
   const [slots, setSlots] = useState<string[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [slotsFailed, setSlotsFailed] = useState(false);
   const [currentTime, setCurrentTime] = useState(new Date());
   const [cashLimits, setCashLimits] = useState({ limit: 5, used: 0, remaining: 5 });
   const [cashLimitsError, setCashLimitsError] = useState(false);
@@ -106,9 +108,13 @@ export default function ShopDetailsScreen() {
     return () => clearInterval(timer);
   }, []);
 
+  // Midnight can pass while the page is open.
+  const today = indiaToday(currentTime.getTime());
+  const selectedDay = pickedDay < today ? today : pickedDay;
+
   const isSlotValid = useCallback(
-    (time: string) => !shop || isTimeStillOpen(shop, formatLocalDate(selectedDate), time, currentTime.getTime()),
-    [shop, selectedDate, currentTime],
+    (time: string) => !shop || isTimeStillOpen(shop, selectedDay, time, currentTime.getTime()),
+    [shop, selectedDay, currentTime],
   );
 
   // Android back goes one step back instead of leaving the booking.
@@ -147,7 +153,7 @@ export default function ShopDetailsScreen() {
     if (step === 2) {
         fetchSlots();
     }
-  }, [step, selectedDate, selectedBarberId]);
+  }, [step, selectedDay, selectedBarberId]);
 
   useEffect(() => {
     setBookingType('earliest');
@@ -161,15 +167,14 @@ export default function ShopDetailsScreen() {
 
   useEffect(() => {
     if (step === 3 && user) {
-      const dateStr = formatLocalDate(selectedDate);
       setCashLimitsError(false);
-      api.get(`/bookings/limits?date=${dateStr}`).then((res) => {
+      api.get(`/bookings/limits?date=${selectedDay}`).then((res) => {
         setCashLimits(res.data);
       }).catch(() => {
         setCashLimitsError(true);
       });
     }
-  }, [step, user, selectedDate]);
+  }, [step, user, selectedDay]);
 
   useEffect(() => {
     // A salon may have cancelled a visit since, which changes the credit. During an
@@ -204,6 +209,7 @@ export default function ShopDetailsScreen() {
 
   const fetchShopDetails = async () => {
     setDetailsLoading(true);
+    setDetailsFailed(false);
     try {
       const res = await api.get(`/shops/${id}`);
       // Merge full details with existing partial state to avoid flicker
@@ -228,7 +234,7 @@ export default function ShopDetailsScreen() {
       }
     } catch (e) {
       if (__DEV__) console.log(e);
-      showToast("Could not load shop details.", "error");
+      setDetailsFailed(true);
     } finally {
       setLoading(false);
       setDetailsLoading(false);
@@ -301,15 +307,15 @@ export default function ShopDetailsScreen() {
   const fetchSlots = async () => {
     const seq = ++slotsSeq.current;
     setLoadingSlots(true);
+    setSlotsFailed(false);
     setSlots([]);
     try {
-        const dateStr = formatLocalDate(selectedDate);
         const duration = calculateDuration();
         const bId = selectedBarberId; 
         const res = await api.post('/shops/slots', {
             shopId: id,
             barberId: bId,
-            date: dateStr,
+            date: selectedDay,
             duration: duration
         });
         if (seq !== slotsSeq.current) return;
@@ -320,7 +326,7 @@ export default function ShopDetailsScreen() {
         if (seq !== slotsSeq.current) return;
         if (__DEV__) console.log("Fetch Slots Error:", e);
         setSelectedTime(null);
-        showToast("Could not load available times", "error");
+        setSlotsFailed(true);
     } finally {
         if (seq === slotsSeq.current) setLoadingSlots(false);
     }
@@ -394,7 +400,6 @@ export default function ShopDetailsScreen() {
     if (selectedServices.length === 0) return showToast("Please select at least one service", "error");
     if (submitLockRef.current || isSubmitting) return;
 
-    const dateStr = formatLocalDate(selectedDate);
     const serviceNames = selectedServices.map(s => {
         if (s.type === 'combo' && s.items && s.items.length > 0) {
             const itemNames = getServiceNamesFromIds(s.items);
@@ -409,7 +414,7 @@ export default function ShopDetailsScreen() {
         serviceNames,
         totalPrice: calculateTotal(),
         totalDuration: calculateDuration(),
-        date: dateStr,
+        date: selectedDay,
         startTime: selectedTime,
         bookingMode: bookingType === 'earliest' ? 'earliest' : 'schedule',
         applyWalletCredit: useWalletCredit && walletBalance > 0,
@@ -581,11 +586,11 @@ export default function ShopDetailsScreen() {
              />
              <View style={styles.overlay} />
              
-             <TouchableOpacity style={styles.backBtnAbsolute} onPress={() => router.back()}>
+             <TouchableOpacity style={styles.backBtnAbsolute} onPress={() => router.back()} hitSlop={4} accessibilityRole="button" accessibilityLabel="Back">
                 <ChevronLeft color="white" size={24} />
              </TouchableOpacity>
 
-             <TouchableOpacity style={styles.favBtnAbsolute} onPress={toggleFavorite}>
+             <TouchableOpacity style={styles.favBtnAbsolute} onPress={toggleFavorite} hitSlop={4} accessibilityRole="button" accessibilityLabel="Save this salon" accessibilityState={{ selected: Boolean(isFav) }}>
                 <Heart size={24} color={isFav ? colors.tint : "white"} fill={isFav ? colors.tint : "transparent"} />
              </TouchableOpacity>
 
@@ -595,11 +600,13 @@ export default function ShopDetailsScreen() {
                     const lat = shop?.coordinates?.lat;
                     const lng = shop?.coordinates?.lng;
                     const query = lat && lng ? `${lat},${lng}` : shop?.address;
-                    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`);
-                }}>
+                    if (!query) return;
+                    Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`)
+                      .catch(() => showToast("Could not open the map", "error"));
+                }} accessibilityRole="link" accessibilityHint="Opens the map">
                     <View style={{flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 4}}>
                         <MapPin size={14} color="#cbd5e1" />
-                        <Text style={[styles.shopAddress, {textDecorationLine: 'underline'}]}>{shop?.address}</Text>
+                        <Text style={[styles.shopAddress, {textDecorationLine: 'underline', flexShrink: 1}]} numberOfLines={2}>{shop?.address}</Text>
                     </View>
                 </TouchableOpacity>
 
@@ -614,7 +621,7 @@ export default function ShopDetailsScreen() {
       {/* --- NAV HEADER (Steps 2 & 3) --- */}
       {step > 1 && (
          <View style={[styles.navHeader, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-            <TouchableOpacity onPress={() => setStep(step - 1)}>
+            <TouchableOpacity onPress={() => setStep(step - 1)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back">
                 <ChevronLeft color={colors.text} size={24} />
             </TouchableOpacity>
             <Text style={[styles.navTitle, { color: colors.text }]}>
@@ -657,6 +664,11 @@ export default function ShopDetailsScreen() {
             </View>
 
             <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 20, paddingBottom: footerHeight + 24}}>
+                {detailsFailed && (
+                    <View style={{marginBottom: 20}}>
+                        <LoadFailed text="The salon did not load completely." onRetry={fetchShopDetails} />
+                    </View>
+                )}
 
                 {/* SERVICES LIST (BIGGER FONT ON NAME) */}
                 {activeTab === 'services' && (
@@ -733,7 +745,7 @@ export default function ShopDetailsScreen() {
                             </TouchableOpacity>
                         );
                     })}
-                    {(!shop?.services || shop.services.filter((s: any) => s.isAvailable !== false).length === 0) && (
+                    {!detailsFailed && (!shop?.services || shop.services.filter((s: any) => s.isAvailable !== false).length === 0) && (
                         <Text style={{color: colors.textMuted, fontStyle: 'italic'}}>No services available.</Text>
                     )}
                     </>
@@ -868,7 +880,7 @@ export default function ShopDetailsScreen() {
                             </TouchableOpacity>
                         );
                     })}
-                    {(!shop?.combos || shop.combos.filter((c: any) => c.isAvailable !== false).length === 0) && (
+                    {!detailsFailed && (!shop?.combos || shop.combos.filter((c: any) => c.isAvailable !== false).length === 0) && (
                         <Text style={{color: colors.textMuted, fontStyle: 'italic'}}>No combos available.</Text>
                     )}
                     </>
@@ -906,7 +918,7 @@ export default function ShopDetailsScreen() {
                             {rev.comment && <Text style={{color: colors.text, fontSize: 13}}>{rev.comment}</Text>}
                         </View>
                     ))}
-                    {reviews.length === 0 && (
+                    {!detailsFailed && reviews.length === 0 && (
                         <View style={{alignItems: 'center', padding: 20}}>
                             <MessageSquare size={48} color={colors.textMuted} />
                             <Text style={{color: colors.textMuted, marginTop: 10}}>No reviews yet.</Text>
@@ -983,9 +995,9 @@ export default function ShopDetailsScreen() {
             <Text style={[styles.sectionTitle, {color: colors.textMuted}]}>Select Date</Text>
             <BookingDayRow
                 style={{marginBottom: 24}}
-                days={listDays(formatLocalDate(currentTime), 7)}
-                selected={formatLocalDate(selectedDate)}
-                onSelect={(day) => { setSelectedDate(parseDay(day)!); setSelectedTime(null); }}
+                days={listDays(today, 7)}
+                selected={selectedDay}
+                onSelect={(day) => { setPickedDay(day); setSelectedTime(null); }}
             />
 
             <Text style={[styles.sectionTitle, {color: colors.textMuted}]}>Booking Option</Text>
@@ -1021,6 +1033,8 @@ export default function ShopDetailsScreen() {
                 <View style={[styles.earliestCard, {backgroundColor: colors.card, borderColor: colors.tint}]}>
                     {loadingSlots ? (
                          <ActivityIndicator color={colors.tint} />
+                    ) : slotsFailed ? (
+                         <LoadFailed text="The free times did not load." onRetry={fetchSlots} />
                     ) : (slots.find(isSlotValid) ? (
                          <View style={{flexDirection:'row', alignItems:'center', gap: 12}}>
                              <Clock size={24} color={colors.tint} />
@@ -1029,7 +1043,7 @@ export default function ShopDetailsScreen() {
                              </View>
                          </View>
                     ) : (
-                         <Text style={{color: colors.textMuted}}>No slots available today.</Text>
+                         <Text style={{color: colors.textMuted}}>There is no free time on this day.</Text>
                     ))}
                 </View>
             ) : (
@@ -1037,6 +1051,8 @@ export default function ShopDetailsScreen() {
                     <Text style={[styles.sectionTitle, {color: colors.textMuted}]}>Select Time</Text>
                     {loadingSlots ? (
                         <ActivityIndicator color={colors.tint} />
+                    ) : slotsFailed ? (
+                        <LoadFailed text="The free times did not load." onRetry={fetchSlots} />
                     ) : (
                         <BookingTimeGrid
                             times={slots.filter(isSlotValid)}
@@ -1064,7 +1080,7 @@ export default function ShopDetailsScreen() {
                 <View style={styles.receiptHeader}>
                     <View style={styles.receiptRow}>
                         <Calendar size={16} color={colors.textMuted} />
-                        <Text style={[styles.receiptText, {color: colors.text}]}>{formatBookingDay(formatLocalDate(selectedDate))}</Text>
+                        <Text style={[styles.receiptText, {color: colors.text}]}>{formatBookingDay(selectedDay)}</Text>
                     </View>
                     <View style={styles.receiptRow}>
                         <Clock size={16} color={colors.textMuted} />
@@ -1125,6 +1141,9 @@ export default function ShopDetailsScreen() {
                             marginBottom: 4,
                           }]}
                           onPress={() => setUseWalletCredit(!useWalletCredit)}
+                          accessibilityRole="switch"
+                          accessibilityLabel={`Use account credit, ${money(walletBalance)} available`}
+                          accessibilityState={{ checked: useWalletCredit }}
                         >
                           <View style={{flex: 1}}>
                             <Text style={{color: colors.text, fontWeight: '600'}}>Use account credit</Text>
@@ -1151,7 +1170,7 @@ export default function ShopDetailsScreen() {
                               ? 'Pay at salon'
                               : 'Pay now'}
                         </Text>
-                        <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 20}}>
+                        <Text style={{color: colors.text, fontWeight: 'bold', fontSize: 20}}>
                             {money(amountDuePreview)}
                         </Text>
                     </View>
@@ -1266,7 +1285,7 @@ export default function ShopDetailsScreen() {
                     <View style={[styles.footerRow, {marginBottom: 14}]}>
                         <View style={{flex: 1}}>
                             <Text style={[styles.footerTitle, {color: colors.text}]} numberOfLines={1}>
-                                {formatBookingDay(formatLocalDate(selectedDate))}, {selectedTime}
+                                {formatBookingDay(selectedDay)}, {selectedTime}
                             </Text>
                             <Text style={[styles.footerSub, {color: colors.textMuted}]} numberOfLines={1}>{serviceSummary}</Text>
                         </View>
@@ -1310,7 +1329,19 @@ export default function ShopDetailsScreen() {
   );
 }
 
+function LoadFailed({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity style={styles.loadFailed} onPress={onRetry} accessibilityRole="button">
+      <Text style={{ color: colors.textMuted, fontSize: 14 }}>
+        {text} <Text style={{ color: colors.text, fontWeight: '700' }}>Try again</Text>
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 const styles = StyleSheet.create({
+  loadFailed: { minHeight: 44, justifyContent: 'center' },
   container: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   headerImageContainer: { height: 250, width: '100%', position: 'relative' },
@@ -1318,7 +1349,7 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
   backBtnAbsolute: { position: 'absolute', top: 50, left: 20, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 8 },
   favBtnAbsolute: { position: 'absolute', top: 50, right: 20, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 8 },
-  shopMeta: { position: 'absolute', bottom: 20, left: 20 },
+  shopMeta: { position: 'absolute', bottom: 20, left: 20, right: 20 },
   shopTitle: { fontSize: 28, fontWeight: 'bold', color: 'white' },
   shopAddress: { color: '#cbd5e1', fontSize: 14, marginTop: 4 },
   ratingBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, marginTop: 8 },
