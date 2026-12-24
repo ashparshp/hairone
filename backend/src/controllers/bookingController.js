@@ -63,16 +63,29 @@ const isOwnerOfShop = (user, shopId) => userOwnsShop(user, shopId);
 
 const CHECKIN_MAX_ATTEMPTS = 5;
 const CHECKIN_WINDOW_MS = 15 * 60 * 1000;
+const CHECKIN_MAX_ATTEMPTS_EVER = 20;
+const CHECKIN_MEMORY_MS = 400 * 24 * 60 * 60 * 1000; // longer than any booking lies ahead
 
-const checkInRateLimitKey = (bookingId) => `checkin:${bookingId}`;
-
-const isCheckInRateLimited = async (bookingId) => {
-  const allowed = await checkRateLimit(
-    checkInRateLimitKey(bookingId),
+// Every try is counted before the PIN is compared. Once the tries are used up
+// even the right PIN is refused, otherwise guessing would never have to stop.
+const checkInBlockedMessage = async (bookingId) => {
+  const allowedNow = await checkRateLimit(
+    `checkin:${bookingId}`,
     CHECKIN_MAX_ATTEMPTS,
     CHECKIN_WINDOW_MS,
   );
-  return !allowed;
+  if (!allowedNow) {
+    return "Too many check-in attempts. Please try again later.";
+  }
+
+  const allowedEver = await checkRateLimit(
+    `checkin-ever:${bookingId}`,
+    CHECKIN_MAX_ATTEMPTS_EVER,
+    CHECKIN_MEMORY_MS,
+  );
+  return allowedEver
+    ? null
+    : "Too many wrong PINs for this booking. Please contact support.";
 };
 
 // --- 1. Create Booking ---
@@ -330,14 +343,12 @@ exports.updateBookingStatus = async (req, res) => {
           .status(400)
           .json({ message: "Customer PIN required for check-in." });
       }
-      // Rate-limit only failed PIN attempts — success must not burn the budget.
+      const blocked = await checkInBlockedMessage(booking._id);
+      if (blocked) {
+        await session.abortTransaction();
+        return res.status(429).json({ message: blocked });
+      }
       if (bookingKey !== booking.bookingKey) {
-        if (await isCheckInRateLimited(booking._id)) {
-          await session.abortTransaction();
-          return res.status(429).json({
-            message: "Too many check-in attempts. Please try again later.",
-          });
-        }
         await session.abortTransaction();
         return res.status(403).json({ message: "Invalid PIN." });
       }

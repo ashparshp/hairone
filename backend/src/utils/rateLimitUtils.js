@@ -1,26 +1,26 @@
 const RateLimit = require("../models/RateLimit");
 
+// One atomic update, so tries sent at the same moment are all counted.
 const checkRateLimit = async (key, maxAttempts, windowMs) => {
   const now = new Date();
-  const resetAt = new Date(now.getTime() + windowMs);
+  const running = { $gt: ["$resetAt", now] };
 
-  const active = await RateLimit.findOneAndUpdate(
-    { key, resetAt: { $gt: now } },
-    { $inc: { count: 1 } },
-    { returnDocument: 'after' },
-  );
-
-  if (active) {
-    return active.count <= maxAttempts;
-  }
-
-  await RateLimit.findOneAndUpdate(
+  const record = await RateLimit.findOneAndUpdate(
     { key },
-    { $set: { count: 1, resetAt } },
-    { upsert: true },
+    [
+      {
+        $set: {
+          count: { $cond: [running, { $add: ["$count", 1] }, 1] },
+          resetAt: {
+            $cond: [running, "$resetAt", new Date(now.getTime() + windowMs)],
+          },
+        },
+      },
+    ],
+    { upsert: true, returnDocument: "after", updatePipeline: true },
   );
 
-  return true;
+  return record.count <= maxAttempts;
 };
 
 module.exports = {
