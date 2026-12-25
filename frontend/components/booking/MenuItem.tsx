@@ -1,6 +1,8 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { formatDuration } from "../../utils/duration";
+import { tick } from "../../utils/haptics";
 import { formatMoney } from "../../utils/money";
 import { Group } from "../ui/Kit";
 import { PickMark } from "./PickMark";
@@ -39,8 +41,7 @@ function Head({ name, details, price, oldPrice, picked }: HeadProps) {
   );
 }
 
-const lowered = (price: number, percent: number) =>
-  price * (1 - percent / 100);
+const lowered = (price: number, percent: number) => price * (1 - percent / 100);
 
 type ServiceProps = {
   service: { name: string; price: number; duration: number };
@@ -58,15 +59,18 @@ export function ServiceRow({
 }: ServiceProps) {
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={() => {
+        tick();
+        onPress();
+      }}
       activeOpacity={0.6}
       accessibilityRole="checkbox"
-      accessibilityLabel={`${service.name}, ${service.duration} min, ${formatMoney(lowered(service.price, discount))}`}
+      accessibilityLabel={`${service.name}, ${formatDuration(service.duration)}, ${formatMoney(lowered(service.price, discount))}`}
       accessibilityState={{ checked: picked }}
     >
       <Head
         name={service.name}
-        details={`${service.duration} min${discount > 0 ? ` · ${discount}% off` : ""}`}
+        details={`${formatDuration(service.duration)}${discount > 0 ? ` · ${discount}% off` : ""}`}
         price={lowered(service.price, discount)}
         oldPrice={service.price}
         picked={picked}
@@ -104,16 +108,19 @@ export function ComboCard({
   const hasLines = services.length > 0 || saving > 0 || discount > 0;
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={() => {
+        tick();
+        onPress();
+      }}
       activeOpacity={0.6}
       accessibilityRole="checkbox"
-      accessibilityLabel={`${combo.name}, ${combo.duration} min, ${formatMoney(price)}`}
+      accessibilityLabel={`${combo.name}, ${formatDuration(combo.duration)}, ${formatMoney(price)}`}
       accessibilityState={{ checked: picked }}
     >
       <Group>
         <Head
           name={combo.name}
-          details={`${combo.duration} min · ${count} ${count === 1 ? "service" : "services"}`}
+          details={`${formatDuration(combo.duration)} · ${count} ${count === 1 ? "service" : "services"}`}
           price={price}
           oldPrice={Math.max(combo.originalPrice, combo.price)}
           picked={picked}

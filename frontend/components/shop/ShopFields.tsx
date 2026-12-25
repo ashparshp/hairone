@@ -9,8 +9,16 @@ import {
 import { Camera, MapPin } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { RemoteImage } from "../RemoteImage";
-import { Field, Group, Row, Segments } from "../ui/Kit";
-import { NumberRow, SwitchRow } from "./FormRows";
+import {
+  Field,
+  Group,
+  once,
+  PRESSED,
+  Row,
+  Segments,
+  SwitchRow,
+} from "../ui/Kit";
+import { NumberRow } from "./FormRows";
 import type { ShopForm, ShopType } from "./useShopForm";
 
 const TYPES: { key: ShopType; label: string }[] = [
@@ -45,12 +53,12 @@ export function ShopProfile({
   return (
     <>
       <TouchableOpacity
-        onPress={pickImage}
+        onPress={once(pickImage)}
         style={[
           styles.photo,
           { backgroundColor: colors.card, borderColor: colors.border },
         ]}
-        activeOpacity={0.85}
+        activeOpacity={PRESSED}
         accessibilityRole="button"
         accessibilityLabel={form.image ? "Change shop photo" : "Add shop photo"}
       >
@@ -84,7 +92,7 @@ export function ShopProfile({
           </>
         )}
       </TouchableOpacity>
-      {children}
+      {children ? <View style={styles.rows}>{children}</View> : null}
 
       <View style={styles.fields}>
         <Field
@@ -93,9 +101,7 @@ export function ShopProfile({
           onChangeText={(name) => change({ name })}
           placeholder="Name on your sign"
           editable={!nameLocked}
-          hint={
-            nameLocked ? "Change the name in Shop details." : undefined
-          }
+          hint={nameLocked ? "Change the name in Shop details." : undefined}
           error={errors?.name}
         />
         <Field
@@ -207,7 +213,6 @@ const styles = StyleSheet.create({
   photo: {
     height: 176,
     marginHorizontal: 20,
-    marginBottom: 12,
     borderRadius: 18,
     borderWidth: 1,
     overflow: "hidden",
@@ -228,7 +233,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   changeText: { fontSize: 14, fontWeight: "600" },
-  fields: { gap: 18, paddingHorizontal: 20, marginTop: 12 },
+  rows: { marginTop: 12 },
+  fields: { gap: 18, paddingHorizontal: 20, marginTop: 24 },
   address: { minHeight: 72 },
   location: { marginTop: 12 },
   label: {

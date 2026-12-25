@@ -1,8 +1,7 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
 import { Bell, BellOff } from "lucide-react-native";
-import { SwitchRow } from "../components/notifications/SwitchRow";
 import { useMessageSettings } from "../components/notifications/useMessageSettings";
 import {
   Button,
@@ -11,6 +10,7 @@ import {
   ListSkeleton,
   Screen,
   Section,
+  SwitchRow,
 } from "../components/ui/Kit";
 import { useAuth } from "../context/AuthContext";
 import { useNotifications } from "../context/NotificationsContext";
@@ -53,6 +53,7 @@ export default function NotificationsScreen() {
   const { user } = useAuth();
   const { features, permission, refresh, turnOn } = useNotifications();
   const { whatsapp, haircuts, change } = useMessageSettings();
+  const [asking, setAsking] = useState(false);
 
   useFocusEffect(useCallback(() => refresh(), [refresh]));
 
@@ -64,6 +65,12 @@ export default function NotificationsScreen() {
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)/profile" as any);
+  };
+
+  const ask = async () => {
+    setAsking(true);
+    await turnOn();
+    setAsking(false);
   };
 
   const openSettings = () =>
@@ -101,7 +108,8 @@ export default function NotificationsScreen() {
                 {status.button ? (
                   <Button
                     label={status.button}
-                    onPress={permission === "ask" ? turnOn : openSettings}
+                    onPress={permission === "ask" ? ask : openSettings}
+                    busy={asking}
                     style={styles.button}
                   />
                 ) : null}
@@ -118,7 +126,6 @@ export default function NotificationsScreen() {
                       text={`Sent to ${user.phone}`}
                       value={whatsapp}
                       onChange={(value) => change("whatsapp", value)}
-                      style={styles.row}
                     />
                   ) : null}
                   <SwitchRow
@@ -126,7 +133,6 @@ export default function NotificationsScreen() {
                     text="About 4 weeks after your last visit"
                     value={haircuts}
                     onChange={(value) => change("haircuts", value)}
-                    style={styles.row}
                   />
                 </Group>
               </>
@@ -147,5 +153,4 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   text: { fontSize: 14, lineHeight: 20, marginTop: 6 },
   button: { marginTop: 16 },
-  row: { paddingHorizontal: 16 },
 });

@@ -7,10 +7,17 @@ import {
   View,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { ChevronLeft, ChevronRight, Heart, MapPin, Star } from "lucide-react-native";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  MapPin,
+  Star,
+} from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
 import { RemoteImage } from "../RemoteImage";
+import { IconButton, once, PRESSED } from "../ui/Kit";
 
 type SalonCoverProps = {
   shopId: string;
@@ -78,27 +85,30 @@ export function SalonCover({
         />
       ) : null}
 
-      <TouchableOpacity
-        style={[styles.round, { top, left: 20 }]}
+      <IconButton
+        icon={ChevronLeft}
+        label="Back"
+        look="photo"
         onPress={onBack}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-      >
-        <ChevronLeft color="white" size={24} style={styles.backIcon} />
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.round, { top, right: 20 }]}
+        style={[styles.corner, { top, left: 20 }]}
+      />
+      <IconButton
+        icon={Heart}
+        label="Save this salon"
+        look="photo"
+        fill={isSaved ? colors.white : undefined}
+        selected={isSaved}
         onPress={onToggleSaved}
-        accessibilityRole="button"
-        accessibilityLabel="Save this salon"
-        accessibilityState={{ selected: isSaved }}
-      >
-        <Heart size={22} color="white" fill={isSaved ? "white" : "transparent"} />
-      </TouchableOpacity>
+        style={[styles.corner, { top, right: 20 }]}
+      />
 
       {shop?.name ? (
         <>
-          <Text style={styles.name} numberOfLines={2} accessibilityRole="header">
+          <Text
+            style={styles.name}
+            numberOfLines={2}
+            accessibilityRole="header"
+          >
             {shop.name}
           </Text>
           <View style={styles.rating}>
@@ -118,7 +128,8 @@ export function SalonCover({
           {shop.address ? (
             <TouchableOpacity
               style={styles.address}
-              onPress={onOpenMap}
+              onPress={once(onOpenMap)}
+              activeOpacity={PRESSED}
               accessibilityRole="link"
               accessibilityHint="Opens the map"
             >
@@ -142,17 +153,7 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     overflow: "hidden",
   },
-  round: {
-    position: "absolute",
-    width: BUTTON_SIZE,
-    height: BUTTON_SIZE,
-    borderRadius: BUTTON_SIZE / 2,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // The arrow looks off-centre in a circle without this.
-  backIcon: { marginLeft: -2 },
+  corner: { position: "absolute" },
   name: {
     color: "white",
     fontSize: 28,

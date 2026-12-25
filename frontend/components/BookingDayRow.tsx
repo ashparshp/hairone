@@ -1,20 +1,15 @@
-import React, { useRef } from "react";
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-} from "react-native";
+import React, { useEffect, useRef } from "react";
+import { ScrollView, StyleSheet, Text } from "react-native";
 import { useTheme } from "../context/ThemeContext";
 import { formatBookingDay, parseDay } from "../utils/bookingDisplay";
+import { tick } from "../utils/haptics";
+import { Press } from "./ui/Press";
 
 type BookingDayRowProps = {
   /** Dates such as "2026-12-27". */
   days: string[];
   selected: string;
   onSelect: (day: string) => void;
-  /** Open with the selected day in view, however far along it is. */
-  startAtSelected?: boolean;
 };
 
 const CHIP_WIDTH = 60;
@@ -26,16 +21,21 @@ export function BookingDayRow({
   days,
   selected,
   onSelect,
-  startAtSelected = false,
 }: BookingDayRowProps) {
   const { colors } = useTheme();
   const row = useRef<ScrollView>(null);
 
-  const showSelected = (rowWidth: number) => {
+  const rowWidth = useRef(0);
+
+  const showSelected = (animated: boolean) => {
     const chipStart = GUTTER + days.indexOf(selected) * (CHIP_WIDTH + CHIP_GAP);
-    const x = Math.max(0, chipStart - (rowWidth - CHIP_WIDTH) / 2);
-    row.current?.scrollTo({ x, animated: false });
+    const x = Math.max(0, chipStart - (rowWidth.current - CHIP_WIDTH) / 2);
+    row.current?.scrollTo({ x, animated });
   };
+
+  useEffect(() => {
+    if (rowWidth.current) showSelected(true);
+  }, [selected]);
 
   return (
     <ScrollView
@@ -44,17 +44,17 @@ export function BookingDayRow({
       showsHorizontalScrollIndicator={false}
       style={styles.row}
       contentContainerStyle={styles.days}
-      onLayout={
-        startAtSelected
-          ? (e) => showSelected(e.nativeEvent.layout.width)
-          : undefined
-      }
+      onLayout={(e) => {
+        rowWidth.current = e.nativeEvent.layout.width;
+        showSelected(false);
+      }}
     >
       {days.map((day) => {
         const date = parseDay(day);
         const isSelected = day === selected;
         return (
-          <TouchableOpacity
+          <Press
+            scaleTo={0.94}
             key={day}
             style={[
               styles.chip,
@@ -64,7 +64,10 @@ export function BookingDayRow({
                 borderColor: colors.buttonBackground,
               },
             ]}
-            onPress={() => onSelect(day)}
+            onPress={() => {
+              if (!isSelected) tick();
+              onSelect(day);
+            }}
             accessibilityRole="button"
             accessibilityLabel={formatBookingDay(day)}
             accessibilityState={{ selected: isSelected }}
@@ -85,7 +88,7 @@ export function BookingDayRow({
             >
               {date?.getDate()}
             </Text>
-          </TouchableOpacity>
+          </Press>
         );
       })}
     </ScrollView>

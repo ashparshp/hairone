@@ -1,13 +1,13 @@
-import React from "react";
+import React, { useRef } from "react";
 import {
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { Settings } from "lucide-react-native";
 import { useTheme } from "../../../context/ThemeContext";
 import {
@@ -27,6 +27,8 @@ import {
   AdminStale,
   TAB_BAR_SPACE,
 } from "../../../components/admin/AdminUI";
+import { NotLoaded } from "../../../components/ui/NotLoaded";
+import { IconButton } from "../../../components/ui/Kit";
 import {
   formatAgo,
   formatCount,
@@ -51,6 +53,8 @@ const oldest = (items: any[], field: (item: any) => string | undefined) =>
     .sort()[0];
 
 export default function AdminHome() {
+  const list = useRef<ScrollView>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const router = useRouter();
   const { requests, tickets, settlements } = useAdminData();
@@ -130,17 +134,16 @@ export default function AdminHome() {
       <AdminHeader
         title="Home"
         right={
-          <TouchableOpacity
-            style={styles.settings}
+          <IconButton
+            icon={Settings}
+            label="Settings"
             onPress={() => router.push("/admin/settings")}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <Settings size={23} color={colors.text} />
-          </TouchableOpacity>
+            style={styles.settings}
+          />
         }
       />
       <ScrollView
+        ref={list}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -202,7 +205,9 @@ export default function AdminHome() {
           <AdminSkeleton rows={2} />
         ) : stats.failed ? (
           <AdminGroup>
-            <AdminRow title="Totals did not load" subtitle="Tap to try again" onPress={stats.load} chevron={false} />
+            <View style={styles.failed}>
+              <NotLoaded text="The totals did not load." onRetry={stats.load} />
+            </View>
           </AdminGroup>
         ) : (
           <AdminGroup>
@@ -240,13 +245,8 @@ export default function AdminHome() {
 
 const styles = StyleSheet.create({
   scroll: { paddingBottom: TAB_BAR_SPACE },
-  settings: {
-    width: 44,
-    height: 44,
-    marginRight: -10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  settings: { marginRight: -10 },
+  failed: { padding: 16 },
   lead: { fontSize: 15, paddingHorizontal: 20, paddingBottom: 12 },
   clear: { paddingHorizontal: 16, paddingVertical: 20 },
   clearTitle: { fontSize: 18, fontWeight: "700" },

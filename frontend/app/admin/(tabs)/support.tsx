@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useRef } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { useTheme } from "../../../context/ThemeContext";
 import {
   useAdminData,
@@ -23,9 +24,12 @@ import {
   AdminStates,
   TAB_BAR_SPACE,
 } from "../../../components/admin/AdminUI";
+import { once } from "../../../components/ui/Kit";
 import { formatAgo, needsReply } from "../../../utils/adminDisplay";
 
 export default function AdminSupport() {
+  const list = useRef<FlatList<any>>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const router = useRouter();
   const { tickets, counts } = useAdminData();
@@ -54,6 +58,7 @@ export default function AdminSupport() {
         onChange={setTab}
       />
       <FlatList
+        ref={list}
         data={tickets.loading || tickets.failed ? [] : rows}
         keyExtractor={(ticket) => ticket._id}
         contentContainerStyle={styles.scroll}
@@ -84,7 +89,9 @@ export default function AdminSupport() {
             <AdminListItem index={index} count={rows.length}>
               <TouchableOpacity
                 style={styles.row}
-                onPress={() => router.push(`/admin/ticket/${item._id}` as any)}
+                onPress={once(() =>
+                  router.push(`/admin/ticket/${item._id}` as any),
+                )}
                 activeOpacity={0.6}
                 accessibilityRole="button"
               >

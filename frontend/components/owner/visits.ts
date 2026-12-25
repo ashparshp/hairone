@@ -7,7 +7,7 @@ import {
   isActiveBooking,
   type BookingLike,
 } from "../../utils/bookingDisplay";
-import { getIndiaDay } from "../../utils/date";
+import { getIndiaDay, indiaMoment, indiaToday } from "../../utils/date";
 import type { Tone } from "../ui/Kit";
 
 /** A booking as the salon sees it: a visit, a walk-in or blocked time. */
@@ -20,6 +20,14 @@ export type Visit = BookingLike & {
 
 export const isBlock = (visit: Visit) => visit.type === "blocked";
 export const isWalkIn = (visit: Visit) => visit.type === "walk-in";
+
+/** On the day itself also before the time: customers come early. */
+export const canCheckIn = (visit: Visit, now: number): boolean =>
+  visit.status === "upcoming" && (visit.date || "") <= indiaToday(now);
+
+/** The server refuses a no-show before the visit was due to start. */
+export const canBeNoShow = (visit: Visit, now: number): boolean =>
+  indiaMoment(visit.date || "", visit.startTime || "") <= now;
 
 /** Walk-ins have no account, so their name is what the salon typed. */
 export const getVisitName = (visit: Visit): string => {
@@ -35,14 +43,6 @@ export const getVisitNote = (visit: Visit): string =>
 export const getVisitServices = (visit: Visit): string =>
   isBlock(visit) || isWalkIn(visit) ? "" : formatServices(visit);
 
-/** "45 min", "1 h 15 min" */
-export const formatDuration = (minutes?: number): string => {
-  const total = Number(minutes) || 0;
-  if (total < 60) return total ? `${total} min` : "";
-  const rest = total % 60;
-  return `${Math.floor(total / 60)} h${rest ? ` ${rest} min` : ""}`;
-};
-
 /** "Today", "Tomorrow" or "Sat 26 Dec" */
 export const formatVisitDay = (date?: string): string => {
   if (date === getIndiaDay()) return "Today";
@@ -51,7 +51,7 @@ export const formatVisitDay = (date?: string): string => {
 };
 
 export const formatVisitTime = (visit: Visit): string =>
-  visit.endTime ? `${visit.startTime} to ${visit.endTime}` : visit.startTime || "";
+  visit.endTime ? `${visit.startTime} – ${visit.endTime}` : visit.startTime || "";
 
 export const getVisitStatus = (
   visit: Visit,

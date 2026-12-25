@@ -8,7 +8,6 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { CalendarClock } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FadeInView } from "../../components/AnimatedViews";
 import { BookingDayRow } from "../../components/BookingDayRow";
 import { BookingTimeGrid } from "../../components/BookingTimeGrid";
@@ -19,6 +18,7 @@ import {
   TimesLoading,
 } from "../../components/booking/TimeStates";
 import {
+  BottomBar,
   Button,
   Empty,
   Group,
@@ -43,9 +43,9 @@ import {
   getShop,
   isPrepaid,
 } from "../../utils/bookingDisplay";
-import { indiaToday, listDays } from "../../utils/date";
+import { done } from "../../utils/haptics";
 import { formatMoney } from "../../utils/money";
-import { isTimeStillOpen } from "../../utils/shop";
+import { isTimeStillOpen, listBookingDays } from "../../utils/shop";
 import { useNow } from "../../utils/useNow";
 import { describeProblem, useRequest } from "../../utils/useRequest";
 
@@ -57,7 +57,6 @@ type Change = {
 };
 
 const ANYONE = "any";
-const MAX_DAYS_AHEAD = 30;
 
 /** The server said no, as opposed to an answer that never came. */
 const wasRefused = (e: any) => e?.response?.status < 500;
@@ -114,13 +113,14 @@ export default function RescheduleScreen() {
   const goBack = () => (router.canGoBack() ? router.back() : goToBookings());
 
   const finish = async (moved: BookingLike) => {
+    done();
     setMovedFrom(booking ?? null);
     await fetchBookings();
     const when = `${formatBookingDay(moved.date)}, ${moved.startTime}`;
     showToast(
       moved.status === "pending"
         ? `Sent to the salon: ${when}`
-        : `Moved to ${when}`,
+        : `Time changed to ${when}`,
       "success",
     );
     // They may have gone elsewhere while waiting for the answer.
@@ -135,7 +135,7 @@ export default function RescheduleScreen() {
       return (
         <Empty
           icon={CalendarClock}
-          title="This visit can’t be moved any more"
+          title="You can’t change the time any more"
           text="It starts soon or has already changed. If you can’t make it, please call the salon."
           action="Back to Bookings"
           onAction={goToBookings}
@@ -160,7 +160,7 @@ export default function RescheduleScreen() {
     }
     return (
       <Empty
-          icon={CalendarClock}
+        icon={CalendarClock}
         title="We can’t find this booking"
         text="Please open it again from Bookings."
         action="Back to Bookings"
@@ -184,7 +184,6 @@ type ChangeTimeFormProps = {
 };
 
 function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
-  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { showToast } = useToast();
   const { user } = useAuth();
@@ -198,18 +197,13 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
   const [chosenDay, setChosenDay] = useState(booking.date || "");
   const [chosenTime, setChosenTime] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [footerHeight, setFooterHeight] = useState(0);
   const savingRef = useRef(false);
 
   const salon = useRequest<{ shop: Shop; barbers: Barber[] }>({
     url: `/shops/${shopId}`,
   });
   const shop = salon.data?.shop;
-  const daysAhead = Math.min(
-    shop?.maxBookingNotice ?? MAX_DAYS_AHEAD,
-    MAX_DAYS_AHEAD,
-  );
-  const days = listDays(indiaToday(now), daysAhead + 1);
+  const days = listBookingDays(shop, now);
   const day = days.includes(chosenDay) ? chosenDay : days[0];
 
   const free = useRequest<string[]>({
@@ -283,13 +277,12 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
     }
   };
 
-  const card = { backgroundColor: colors.card, borderColor: colors.border };
   const muted = { color: colors.textMuted };
   const strong = { color: colors.text };
 
   const renderTimes = () => {
     if (free.problem) {
-      return <TimeNote text={free.problem} onRetry={free.reload} />;
+      return <TimeNote text={free.problem} action="Try again" onAction={free.reload} />;
     }
     if (free.loading) return <TimesLoading />;
     if (choices.length === 0) {
@@ -298,9 +291,12 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
           ? "You already have the earliest time on this day."
           : "There is no free time on this day.";
       const canAskAnyone = hasOtherBarbers && barberId !== ANYONE;
+      const nextDay = days[days.indexOf(day) + 1];
       return (
         <TimeNote
           text={`${reason} Please try another day${canAskAnyone ? " or anyone" : ""}.`}
+          action={nextDay && `See ${formatBookingDay(nextDay)}`}
+          onAction={() => chooseDay(nextDay)}
         />
       );
     }
@@ -313,12 +309,14 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
       );
     }
     return (
-      <BookingTimeGrid
-        times={times}
-        selected={newTime ?? null}
-        onSelect={setChosenTime}
-        current={ownTime}
-      />
+      <FadeInView>
+        <BookingTimeGrid
+          times={times}
+          selected={newTime ?? null}
+          onSelect={setChosenTime}
+          current={ownTime}
+        />
+      </FadeInView>
     );
   };
 
@@ -326,7 +324,11 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
     if (salon.problem) {
       return (
         <View style={styles.gap}>
-          <TimeNote text={salon.problem} onRetry={salon.reload} />
+          <TimeNote
+            text={salon.problem}
+            action="Try again"
+            onAction={salon.reload}
+          />
         </View>
       );
     }
@@ -355,7 +357,6 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
           days={days}
           selected={day}
           onSelect={chooseDay}
-          startAtSelected
         />
 
         <Section title="Time" />
@@ -368,10 +369,7 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
     <>
       <ScrollView
         style={{ flex: 1, pointerEvents: saving ? "none" : "auto" }}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingBottom: footerHeight + Spacing.xxl },
-        ]}
+        contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
         <FadeInView duration={250}>
@@ -380,14 +378,7 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
         </FadeInView>
       </ScrollView>
 
-      <View
-        style={[
-          styles.footer,
-          card,
-          { paddingBottom: Math.max(insets.bottom, Spacing.lg) + Spacing.xs },
-        ]}
-        onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
-      >
+      <BottomBar>
         <View style={styles.footerRow}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.footerTitle, strong]} numberOfLines={1}>
@@ -415,13 +406,12 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
           </Text>
         )}
         <Button
-          label="Move booking"
+          label="Change time"
           onPress={confirm}
           disabled={!newTime}
           busy={saving}
-          style={styles.button}
         />
-      </View>
+      </BottomBar>
     </>
   );
 }
@@ -452,7 +442,7 @@ function CurrentVisit({ booking }: { booking: BookingLike }) {
 
 const styles = StyleSheet.create({
   loader: { marginTop: 120 },
-  scroll: { paddingTop: Spacing.sm },
+  scroll: { paddingTop: Spacing.sm, paddingBottom: Spacing.xxl },
   visit: { paddingVertical: 14, paddingHorizontal: Spacing.lg },
   visitTime: {
     fontSize: 18,
@@ -462,27 +452,12 @@ const styles = StyleSheet.create({
   },
   body: { fontSize: 14, lineHeight: 20 },
   gap: { marginTop: Spacing.xxl },
-  footer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: Spacing.xl,
-    paddingTop: 18,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-  },
   footerRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.lg,
-    marginBottom: 14,
   },
   footerTitle: { fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
   footerSub: { fontSize: 13, marginTop: 2 },
-  footerNote: { fontSize: 13, lineHeight: 18, marginBottom: 14 },
-  // The same button as at the end of a new booking.
-  button: { minHeight: 54, borderRadius: 16 },
+  footerNote: { fontSize: 13, lineHeight: 18 },
 });

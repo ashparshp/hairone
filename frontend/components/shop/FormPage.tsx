@@ -1,18 +1,26 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
-  View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTheme } from "../../context/ThemeContext";
-import { Header, Screen } from "../ui/Kit";
+import {
+  useNavigation,
+  usePreventRemove,
+  type NavigationAction,
+} from "@react-navigation/native";
+import { useAuth } from "../../context/AuthContext";
+import { BottomBar, Header, Screen } from "../ui/Kit";
+import { Sheet } from "../ui/Sheet";
 
 type FormPageProps = {
   title: string;
   onBack: () => void;
+  /** Something was changed and not saved: leaving asks first. */
+  dirty?: boolean;
+  /** To bring the first fields into view when one of them is wrong. */
+  scroll?: React.RefObject<ScrollView | null>;
   /** Stays in place above the scrolling part, for example tabs. */
   top?: React.ReactNode;
   /** The main button. It stays in view and moves up with the keyboard. */
@@ -23,10 +31,26 @@ type FormPageProps = {
 export function FormPage({
   title,
   onBack,
+  dirty = false,
+  scroll,
   top,
   footer,
   children,
 }: FormPageProps) {
+  const navigation = useNavigation();
+  const { user } = useAuth();
+  const [leaving, setLeaving] = useState<NavigationAction | null>(null);
+  // Also catches the back button of Android and the swipe on iPhones. Logging
+  // out goes on without the question.
+  usePreventRemove(dirty && Boolean(user), ({ data }) =>
+    setLeaving(data.action),
+  );
+
+  const leave = () => {
+    setLeaving(null);
+    if (leaving) navigation.dispatch(leaving);
+  };
+
   return (
     <Screen>
       <Header title={title} onBack={onBack} />
@@ -36,6 +60,7 @@ export function FormPage({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
+          ref={scroll}
           style={styles.fill}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
@@ -43,33 +68,22 @@ export function FormPage({
         >
           {children}
         </ScrollView>
-        {footer ? <PageFooter>{footer}</PageFooter> : null}
+        {footer ? <BottomBar>{footer}</BottomBar> : null}
       </KeyboardAvoidingView>
+      <Sheet
+        visible={Boolean(leaving)}
+        title="Leave without saving?"
+        text="Your changes will be lost."
+        cancelLabel="Keep editing"
+        confirmLabel="Leave"
+        onConfirm={leave}
+        onClose={() => setLeaving(null)}
+      />
     </Screen>
-  );
-}
-
-export function PageFooter({ children }: { children: React.ReactNode }) {
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={[
-        styles.footer,
-        {
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-          paddingBottom: Math.max(insets.bottom, 14),
-        },
-      ]}
-    >
-      {children}
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { paddingTop: 4, paddingBottom: 32 },
-  footer: { borderTopWidth: 1, paddingHorizontal: 20, paddingTop: 14 },
 });

@@ -1,18 +1,11 @@
 import React from "react";
-import {
-  Linking,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { ChevronRight, MoreHorizontal, Phone } from "lucide-react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ChevronRight, MoreHorizontal } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { useToast } from "../../context/ToastContext";
+import { formatDuration } from "../../utils/duration";
 import { getBarberName } from "../../utils/bookingDisplay";
-import { Button, useToneColor, type KitIcon } from "../ui/Kit";
+import { Button, CallButton, IconButton, once, useToneColor } from "../ui/Kit";
 import {
-  formatDuration,
   getVisitMoney,
   getVisitName,
   getVisitNote,
@@ -83,7 +76,7 @@ export function VisitRow({
         onPress={onCheckIn}
         style={styles.action}
       />
-      <CallSquare visit={visit} />
+      <CallButton phone={visit.userId?.phone} name={getVisitName(visit)} square />
     </>
   ) : visit.status === "checked-in" ? (
     <Button
@@ -99,7 +92,7 @@ export function VisitRow({
     <View style={styles.row}>
       <TouchableOpacity
         style={styles.body}
-        onPress={() => onOpen("details")}
+        onPress={once(() => onOpen("details"))}
         activeOpacity={0.6}
         accessibilityRole="button"
         accessibilityHint="Opens the details of this visit"
@@ -166,54 +159,16 @@ export function VisitRow({
       {actions ? (
         <View style={styles.actions}>
           {actions}
-          <SquareButton
+          <IconButton
             icon={MoreHorizontal}
             label="More"
+            look="soft"
+            square
             onPress={() => onOpen("details")}
           />
         </View>
       ) : null}
     </View>
-  );
-}
-
-function CallSquare({ visit }: { visit: Visit }) {
-  const { showToast } = useToast();
-  const phone = visit.userId?.phone;
-  if (!phone) return null;
-  return (
-    <SquareButton
-      icon={Phone}
-      label={`Call ${getVisitName(visit)}`}
-      onPress={() =>
-        Linking.openURL(`tel:${phone}`).catch(() =>
-          showToast("Could not start the call", "error"),
-        )
-      }
-    />
-  );
-}
-
-function SquareButton({
-  icon: Icon,
-  label,
-  onPress,
-}: {
-  icon: KitIcon;
-  label: string;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <TouchableOpacity
-      style={[styles.square, { backgroundColor: colors.surfaceSoft }]}
-      onPress={onPress}
-      activeOpacity={0.8}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <Icon size={20} color={colors.text} />
-    </TouchableOpacity>
   );
 }
 
@@ -243,11 +198,4 @@ const styles = StyleSheet.create({
   line: { fontSize: 14, lineHeight: 20, marginRight: 24 },
   actions: { flexDirection: "row", gap: 8, marginTop: 12 },
   action: { flex: 1, paddingHorizontal: 8 },
-  square: {
-    width: 50,
-    minHeight: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });

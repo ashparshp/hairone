@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +28,7 @@ import {
   Failed,
   Field,
   Group,
+  IconButton,
   InfoRow,
   ListSkeleton,
   Row,
@@ -105,14 +105,7 @@ export function PaymentDetails({ payment, onClose }: PaymentDetailsProps) {
           >
             {mine ? "Payment to you" : "Payment to HairOne"}
           </Text>
-          <TouchableOpacity
-            onPress={onClose}
-            style={styles.close}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          >
-            <X size={22} color={colors.text} />
-          </TouchableOpacity>
+          <IconButton icon={X} label="Close" onPress={onClose} />
         </View>
 
         <ScrollView
@@ -294,12 +287,6 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   title: { flex: 1, fontSize: 18, fontWeight: "700" },
-  close: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   hero: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 20 },
   amount: {
     fontSize: 28,

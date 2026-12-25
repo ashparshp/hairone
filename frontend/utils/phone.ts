@@ -14,3 +14,9 @@ export const normalizeIndianPhone = (input: string): string | null => {
   if (!/^[6-9]\d{9}$/.test(candidate)) return null;
   return candidate;
 };
+
+/** "+91 98123 45670", or the number as it is when it is not an Indian one. */
+export const formatPhone = (input?: string | null): string => {
+  const phone = normalizeIndianPhone(input || "");
+  return phone ? `+91 ${phone.slice(0, 5)} ${phone.slice(5)}` : input || "";
+};

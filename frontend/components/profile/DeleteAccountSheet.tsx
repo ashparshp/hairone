@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
+import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
 import { getServerFeatures } from "../../services/features";
 import { getErrorMessage } from "../../utils/adminDisplay";
 import { formatMoney } from "../../utils/money";
 import { Field } from "../ui/Kit";
-import { Sheet } from "../ui/Sheet";
+import { afterSheet, Sheet } from "../ui/Sheet";
 
 type Props = { visible: boolean; onClose: () => void };
 
 /** Typing the word makes a stray double tap harmless. */
 export function DeleteAccountSheet({ visible, onClose }: Props) {
   const { user, logout } = useAuth();
+  const { showToast } = useToast();
   const [word, setWord] = useState("");
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -33,7 +35,10 @@ export function DeleteAccountSheet({ visible, onClose }: Props) {
     try {
       await api.delete("/auth/account");
       onClose();
-      logout();
+      afterSheet(() => {
+        logout();
+        showToast("Your account is deleted", "success");
+      });
     } catch (e) {
       setError(getErrorMessage(e, "Your account was not deleted. Try again."));
     } finally {
@@ -61,7 +66,6 @@ export function DeleteAccountSheet({ visible, onClose }: Props) {
       text={meaning + forOwner}
       confirmLabel="Delete"
       cancelLabel="Keep account"
-      confirmKind="dangerOutline"
       busy={deleting}
       disabled={!canDelete}
       error={error}

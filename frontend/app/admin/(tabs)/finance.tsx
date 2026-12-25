@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { useTheme } from "../../../context/ThemeContext";
 import { useToast } from "../../../context/ToastContext";
 import api from "../../../services/api";
@@ -53,6 +54,8 @@ type Preview = {
 };
 
 export default function AdminMoney() {
+  const list = useRef<ScrollView>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const { showToast } = useToast();
   const { settlements, counts } = useAdminData();
@@ -131,6 +134,7 @@ export default function AdminMoney() {
         <TodoList />
       ) : tab === "building" ? (
         <ScrollView
+          ref={list}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -194,6 +198,8 @@ function SettlementRow({ item }: { item: Settlement }) {
 }
 
 function TodoList() {
+  const list = useRef<ScrollView>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const { settlements } = useAdminData();
   const byStage = (stage: string) =>
@@ -206,6 +212,7 @@ function TodoList() {
 
   return (
     <ScrollView
+      ref={list}
       contentContainerStyle={styles.scroll}
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -291,6 +298,7 @@ function Unbilled({
       </AdminGroup>
       <AdminButton
         label="Bill past weeks now"
+        kind="outline"
         onPress={onCreate}
         busy={checking}
         style={styles.create}
@@ -300,6 +308,8 @@ function Unbilled({
 }
 
 function DoneList() {
+  const list = useRef<FlatList<any>>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const { settlements } = useAdminData();
   const rows = settlements.data
@@ -311,6 +321,7 @@ function DoneList() {
     );
   return (
     <FlatList
+      ref={list}
       data={settlements.loading || settlements.failed ? [] : rows}
       keyExtractor={(item) => item._id}
       contentContainerStyle={styles.scroll}

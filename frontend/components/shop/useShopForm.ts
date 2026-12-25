@@ -78,9 +78,17 @@ export const imagePart = (uri: string, fallbackName: string) => {
 export function useShopForm() {
   const { showToast } = useToast();
   const [form, setForm] = useState(EMPTY);
+  // The form as the server has it.
+  const [kept, keep] = useState(EMPTY);
+  const dirty = JSON.stringify(form) !== JSON.stringify(kept);
   const [locating, setLocating] = useState(false);
   const change = (patch: Partial<ShopFormValues>) =>
     setForm((current) => ({ ...current, ...patch }));
+
+  const load = (values: ShopFormValues) => {
+    setForm(values);
+    keep(values);
+  };
 
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -131,7 +139,16 @@ export function useShopForm() {
     }
   };
 
-  return { form, setForm, change, pickImage, findLocation, locating };
+  return {
+    form,
+    change,
+    load,
+    keep,
+    dirty,
+    pickImage,
+    findLocation,
+    locating,
+  };
 }
 
 export type ShopForm = ReturnType<typeof useShopForm>;

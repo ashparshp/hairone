@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { ChevronRight, Heart } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { Rating } from "../../components/home/Rating";
@@ -18,6 +19,7 @@ import {
   Header,
   ListItem,
   ListSkeleton,
+  once,
   Screen,
   Stale,
   TAB_BAR_SPACE,
@@ -27,6 +29,8 @@ import { rememberShopCover } from "../../utils/shopImageCache";
 import { Shop } from "../../types";
 
 export default function FavoritesScreen() {
+  const list = useRef<FlatList<any>>(null);
+  useScrollToTop(list);
   const router = useRouter();
   const { colors } = useTheme();
   const [favorites, setFavorites] = useState<Shop[]>([]);
@@ -80,7 +84,7 @@ export default function FavoritesScreen() {
     <ListItem index={index} count={favorites.length}>
       <TouchableOpacity
         style={styles.row}
-        onPress={() => openShop(item)}
+        onPress={once(() => openShop(item))}
         activeOpacity={0.6}
         accessibilityRole="button"
       >
@@ -117,6 +121,7 @@ export default function FavoritesScreen() {
         <ListSkeleton rows={4} />
       ) : (
         <FlatList
+          ref={list}
           data={favorites}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}

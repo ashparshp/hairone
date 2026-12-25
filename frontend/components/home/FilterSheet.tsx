@@ -2,7 +2,7 @@ import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import Slider from "@react-native-community/slider";
 import { useTheme } from "../../context/ThemeContext";
-import { Button, Chip } from "../ui/Kit";
+import { Button, Chip, PRESSED, TextButton } from "../ui/Kit";
 import { BottomSheet, SheetScroll } from "../ui/Sheet";
 
 export const ANY_DISTANCE = 10;
@@ -53,15 +53,7 @@ export function FilterSheet({
         >
           Filters
         </Text>
-        {changed ? (
-          <TouchableOpacity
-            onPress={onReset}
-            style={styles.link}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.linkText, { color: colors.text }]}>Reset</Text>
-          </TouchableOpacity>
-        ) : null}
+        {changed ? <TextButton label="Reset" onPress={onReset} /> : null}
       </View>
 
       <SheetScroll>
@@ -75,7 +67,6 @@ export function FilterSheet({
               label={item.label}
               active={gender === item.id}
               onPress={() => onGender(item.id)}
-              style={styles.chip}
             />
           ))}
         </View>
@@ -107,6 +98,7 @@ export function FilterSheet({
           <TouchableOpacity
             onPress={onTurnOnLocation}
             style={styles.location}
+            activeOpacity={PRESSED}
             accessibilityRole="button"
           >
             <Text style={[styles.locationText, { color: colors.textMuted }]}>
@@ -133,12 +125,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   title: { fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
-  link: {
-    minHeight: 44,
-    minWidth: 44,
-    justifyContent: "center",
-    alignItems: "flex-end",
-  },
   linkText: { fontSize: 15, fontWeight: "600" },
   label: { fontSize: 15, fontWeight: "700" },
   first: { marginTop: 12 },
@@ -150,7 +136,6 @@ const styles = StyleSheet.create({
   },
   value: { fontSize: 15, fontVariant: ["tabular-nums"] },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },
-  chip: { minHeight: 44, borderRadius: 22 },
   slider: { width: "100%", height: 44, marginTop: 8 },
   location: { minHeight: 44, justifyContent: "center", marginTop: 4 },
   locationText: { fontSize: 15, lineHeight: 21 },

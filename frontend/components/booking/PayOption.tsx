@@ -1,8 +1,10 @@
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { tick } from "../../utils/haptics";
+import { Pop } from "../AnimatedViews";
 import type { KitIcon, Tone } from "../ui/Kit";
-import { useToneColor } from "../ui/Kit";
+import { IconTile, useToneColor } from "../ui/Kit";
 
 type PayOptionProps = {
   icon: KitIcon;
@@ -16,7 +18,7 @@ type PayOptionProps = {
 
 /** One way to pay, as a row inside a Group. */
 export function PayOption({
-  icon: Icon,
+  icon,
   title,
   note,
   noteTone = "muted",
@@ -26,26 +28,31 @@ export function PayOption({
 }: PayOptionProps) {
   const { colors } = useTheme();
   const toneColor = useToneColor();
+  const color = disabled ? colors.textMuted : colors.text;
   return (
     <TouchableOpacity
       activeOpacity={0.6}
-      style={[styles.row, disabled && styles.disabled]}
-      onPress={onPress}
+      style={styles.row}
+      onPress={() => {
+        if (!checked) tick();
+        onPress();
+      }}
       disabled={disabled}
       accessibilityRole="radio"
       accessibilityState={{ checked, disabled }}
     >
-      <Icon size={20} color={colors.text} />
+      <IconTile icon={icon} color={color} />
       <View style={styles.text}>
-        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+        <Text style={[styles.title, { color }]}>{title}</Text>
         <Text style={[styles.note, { color: toneColor(noteTone) }]}>
           {note}
         </Text>
       </View>
-      <View
+      <Pop
+        on={checked}
         style={[
           styles.circle,
-          { borderColor: checked ? colors.buttonBackground : colors.borderSoft },
+          { borderColor: checked ? colors.buttonBackground : colors.textMuted },
         ]}
       >
         {checked ? (
@@ -53,7 +60,7 @@ export function PayOption({
             style={[styles.dot, { backgroundColor: colors.buttonBackground }]}
           />
         ) : null}
-      </View>
+      </Pop>
     </TouchableOpacity>
   );
 }
@@ -67,7 +74,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 13,
   },
-  disabled: { opacity: 0.5 },
   text: { flex: 1 },
   title: { fontSize: 16, fontWeight: "600" },
   note: { fontSize: 13, lineHeight: 18, marginTop: 2 },

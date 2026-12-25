@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../../context/ThemeContext";
 import { useToast } from "../../../context/ToastContext";
 import api from "../../../services/api";
@@ -23,6 +22,7 @@ import {
   type Tone,
 } from "../../../components/admin/AdminUI";
 import { AdminSheet } from "../../../components/admin/AdminSheet";
+import { BottomBar } from "../../../components/ui/Kit";
 import {
   formatDate,
   formatRupees,
@@ -51,9 +51,7 @@ const STAGES: Record<SettlementStage, { label: string; tone: Tone }> = {
 export default function AdminSettlement() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { colors } = useTheme();
   const { showToast } = useToast();
-  const insets = useSafeAreaInsets();
   const { settlements } = useAdminData();
   const details = useAdminFetch<Settlement | null>(
     `/finance/settlements/${id}`,
@@ -123,21 +121,12 @@ export default function AdminSettlement() {
       </ScrollView>
 
       {canFinish ? (
-        <View
-          style={[
-            styles.footer,
-            {
-              backgroundColor: colors.background,
-              borderTopColor: colors.border,
-              paddingBottom: Math.max(insets.bottom, 12),
-            },
-          ]}
-        >
+        <BottomBar>
           <AdminButton
             label={isPayout ? "I have paid this" : "The money arrived"}
             onPress={ask}
           />
-        </View>
+        </BottomBar>
       ) : null}
 
       <AdminSheet
@@ -152,7 +141,7 @@ export default function AdminSettlement() {
             ? "Send the money first. This only records it and cannot be undone."
             : "Check your bank first. This closes the bill and cannot be undone."
         }
-        confirmLabel={isPayout ? "Mark as paid" : "Confirm"}
+        confirmLabel={isPayout ? "Mark as paid" : "Mark as received"}
         busy={busy}
         disabled={reference.trim().length < 4}
         error={error}
@@ -317,5 +306,4 @@ const styles = StyleSheet.create({
   },
   stage: { fontSize: 15, fontWeight: "600", marginTop: 2 },
   more: { marginHorizontal: 20, marginTop: 12 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: 1 },
 });

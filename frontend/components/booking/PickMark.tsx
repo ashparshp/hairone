@@ -1,13 +1,15 @@
 import React from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { Check, Plus } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { Pop } from "../AnimatedViews";
 
 /** Round mark at the end of a row: a plus to add it, a check once it is chosen. */
 export function PickMark({ picked }: { picked: boolean }) {
   const { colors } = useTheme();
   return (
-    <View
+    <Pop
+      on={picked}
       style={[
         styles.mark,
         {
@@ -21,7 +23,7 @@ export function PickMark({ picked }: { picked: boolean }) {
       ) : (
         <Plus size={16} color={colors.text} />
       )}
-    </View>
+    </Pop>
   );
 }
 

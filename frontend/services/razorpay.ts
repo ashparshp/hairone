@@ -1,6 +1,9 @@
 import { Platform } from "react-native";
 import { RazorpayCheckoutResult } from "../types/payment";
 
+/** The black of our own buttons. */
+const THEME_COLOR = "#18181b";
+
 interface CheckoutOptions {
   keyId: string;
   orderId: string;
@@ -51,7 +54,7 @@ const openRazorpayWebCheckout = async (
       order_id: options.orderId,
       notes: { referenceId: options.referenceId },
       prefill: options.prefill,
-      theme: { color: "#f59e0b" },
+      theme: { color: THEME_COLOR },
       handler: (response: RazorpayCheckoutResult) => {
         if (
           !response?.razorpay_payment_id ||
@@ -90,7 +93,7 @@ export const openRazorpayCheckout = async (
       order_id: options.orderId,
       notes: { referenceId: options.referenceId },
       prefill: options.prefill,
-      theme: { color: "#f59e0b" },
+      theme: { color: THEME_COLOR },
     });
 
     if (

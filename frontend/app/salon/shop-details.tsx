@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import type { ScrollView } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Images } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
@@ -20,9 +21,11 @@ export default function ShopDetailsScreen() {
   const [shop, setShop] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [tried, setTried] = useState(false);
+  const scroll = useRef<ScrollView>(null);
   const shopForm = useShopForm();
-  const { form, setForm } = shopForm;
+  const { form, dirty } = shopForm;
 
   useEffect(() => {
     fetchShop();
@@ -37,13 +40,18 @@ export default function ShopDetailsScreen() {
     try {
       const res = await api.get(`/shops/${shopId}`);
       setShop(res.data.shop);
-      setForm(shopToForm(res.data.shop));
+      shopForm.load(shopToForm(res.data.shop));
     } catch (e) {
       console.log(e);
     } finally {
       setLoading(false);
     }
   };
+
+  // Only after a render, when nothing is unsaved any more.
+  useEffect(() => {
+    if (saved) router.back();
+  }, [saved, router]);
 
   const errors = {
     name: form.name.trim() ? undefined : 'Shop name cannot be empty',
@@ -52,8 +60,10 @@ export default function ShopDetailsScreen() {
 
   const save = async () => {
     setTried(true);
-    const problem = errors.name || errors.address;
-    if (problem) return showToast(problem, 'error');
+    if (errors.name || errors.address) {
+      scroll.current?.scrollTo({ y: 0 });
+      return;
+    }
 
     const rules = readBookingRules(form.bufferTime, form.minNotice, form.maxNotice);
     if (!rules) return showToast('Enter the booking rules as whole numbers', 'error');
@@ -67,7 +77,7 @@ export default function ShopDetailsScreen() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       showToast('Shop details updated', 'success');
-      router.back();
+      setSaved(true);
     } catch (e) {
       console.log('Save Shop Error:', e);
       showToast(getErrorMessage(e, 'Failed to save shop details.'), 'error');
@@ -97,6 +107,8 @@ export default function ShopDetailsScreen() {
     <FormPage
       title="Shop details"
       onBack={() => router.back()}
+      dirty={dirty && !saved}
+      scroll={scroll}
       footer={<Button label="Save changes" onPress={save} busy={saving} />}
     >
       <ShopProfile

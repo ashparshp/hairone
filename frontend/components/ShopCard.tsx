@@ -1,11 +1,12 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Heart } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { Rating } from './home/Rating';
 import { formatDistance, formatRating, formatShopType } from './home/shopText';
 import { RemoteImage } from './RemoteImage';
-import { ScalePress } from './ScalePress';
+import { IconButton, once } from './ui/Kit';
+import { Press } from './ui/Press';
 
 interface ShopCardProps {
   shop: any;
@@ -29,8 +30,10 @@ export const ShopCard: React.FC<ShopCardProps> = ({
 
   return (
     <View style={styles.wrap}>
-      <ScalePress
-        onPress={onPress}
+      <Press
+        scaleTo={0.98}
+        fadeTo={1}
+        onPress={once(onPress)}
         accessibilityRole="button"
         accessibilityLabel={[
           shop.name,
@@ -83,23 +86,17 @@ export const ShopCard: React.FC<ShopCardProps> = ({
             <Text style={[styles.bookText, { color: colors.buttonText }]}>Book</Text>
           </View>
         </View>
-      </ScalePress>
+      </Press>
 
-      <TouchableOpacity
-        style={styles.heart}
+      <IconButton
+        icon={Heart}
+        label={isFavorite ? `Remove ${shop.name} from saved` : `Save ${shop.name}`}
         onPress={() => onToggleFavorite?.(shop._id)}
-        accessibilityRole="button"
-        accessibilityLabel={
-          isFavorite ? `Remove ${shop.name} from saved` : `Save ${shop.name}`
-        }
-        accessibilityState={{ selected: !!isFavorite }}
-      >
-        <Heart
-          size={20}
-          color={colors.white}
-          fill={isFavorite ? colors.white : colors.transparent}
-        />
-      </TouchableOpacity>
+        look="photo"
+        fill={isFavorite ? colors.white : undefined}
+        selected={!!isFavorite}
+        style={styles.heart}
+      />
     </View>
   );
 };
@@ -108,17 +105,7 @@ const styles = StyleSheet.create({
   wrap: { marginHorizontal: 20, marginBottom: 16 },
   card: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
   image: { width: '100%', height: 168 },
-  heart: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  heart: { position: 'absolute', top: 12, right: 12 },
   content: { padding: 16, paddingBottom: 14 },
   nameRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 2 },
   name: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.2 },

@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { LogOut, Moon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -29,9 +30,11 @@ import {
   AdminStates,
   webNoOutline,
 } from "../../components/admin/AdminUI";
-import { AppSwitch } from "../../components/ui/Kit";
+import { BottomBar, SwitchRow } from "../../components/ui/Kit";
 import { AdminSheet } from "../../components/admin/AdminSheet";
+import { afterSheet } from "../../components/ui/Sheet";
 import { formatRupees, getErrorMessage } from "../../utils/adminDisplay";
+import { formatPhone } from "../../utils/phone";
 
 type Rates = { commission: string; discount: string; cash: string };
 // Missing when the server has no such setting.
@@ -54,20 +57,37 @@ const toForm = (config: any): Form => ({
 const toNumber = (text: string) =>
   /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN;
 
-const getProblem = ({ commission, discount, cash, walkIns }: Form) => {
+type Problem = { field: keyof Rates; text: string };
+
+const getProblem = ({
+  commission,
+  discount,
+  cash,
+  walkIns,
+}: Form): Problem | null => {
   const rate = toNumber(commission);
   const off = toNumber(discount);
   const limit = toNumber(cash);
   const least = walkIns === undefined ? 1 : 0;
-  if (!(rate >= 0 && rate <= 100)) return "Commission must be from 0 to 100.";
-  if (!(off >= 0 && off <= 100)) return "Discount must be from 0 to 100.";
+  if (!(rate >= 0 && rate <= 100)) {
+    return { field: "commission", text: "Commission must be from 0 to 100." };
+  }
+  if (!(off >= 0 && off <= 100)) {
+    return { field: "discount", text: "Discount must be from 0 to 100." };
+  }
   if (off > rate) {
-    return "The discount comes out of your commission, so it cannot be higher.";
+    return {
+      field: "discount",
+      text: "The discount comes out of your commission, so it cannot be higher.",
+    };
   }
   if (!(Number.isInteger(limit) && limit >= least && limit <= 100)) {
-    return `Pay at salon limit must be a whole number from ${least} to 100.`;
+    return {
+      field: "cash",
+      text: `Pay at salon limit must be a whole number from ${least} to 100.`,
+    };
   }
-  return "";
+  return null;
 };
 
 export default function AdminSettings() {
@@ -99,7 +119,7 @@ export default function AdminSettings() {
           (key) => String(form[key]).trim() !== String(saved[key]),
         )
       : false;
-  const problem = form ? getProblem(form) : "";
+  const problem = form ? getProblem(form) : null;
 
   const save = async () => {
     if (!form || problem) return;
@@ -129,6 +149,7 @@ export default function AdminSettings() {
 
   const field = (key: keyof Rates) => ({
     value: form?.[key] || "",
+    wrong: problem?.field === key,
     onChange: (text: string) =>
       setForm((current) => current && { ...current, [key]: text }),
   });
@@ -177,21 +198,16 @@ export default function AdminSettings() {
                     {...field("cash")}
                   />
                   {form.walkIns !== undefined ? (
-                    <AdminRow
+                    <SwitchRow
                       title="Commission on walk-ins"
-                      subtitle={
+                      text={
                         form.walkIns
                           ? "Shops pay it on walk-ins too"
                           : "Shops keep the full price of walk-ins"
                       }
-                      right={
-                        <AppSwitch
-                          label="Commission on walk-ins"
-                          value={form.walkIns}
-                          onChange={(walkIns) =>
-                            setForm((current) => current && { ...current, walkIns })
-                          }
-                        />
+                      value={form.walkIns}
+                      onChange={(walkIns) =>
+                        setForm((current) => current && { ...current, walkIns })
                       }
                     />
                   ) : null}
@@ -201,7 +217,7 @@ export default function AdminSettings() {
                     style={[styles.note, { color: colors.statusDanger }]}
                     accessibilityLiveRegion="polite"
                   >
-                    {problem}
+                    {problem.text}
                   </Text>
                 ) : (
                   <RateExample form={form} />
@@ -216,7 +232,7 @@ export default function AdminSettings() {
                 subtitle={
                   payments?.connected
                     ? payments.keyIdMasked
-                    : "Add the Razorpay keys on the server to turn it on"
+                    : "Add the Razorpay keys on the server"
                 }
                 valueNote={
                   !payments?.connected
@@ -227,7 +243,7 @@ export default function AdminSettings() {
                 }
                 valueNoteTone={
                   !payments?.connected
-                    ? "danger"
+                    ? "muted"
                     : payments.mode === "test"
                       ? "warning"
                       : "success"
@@ -238,66 +254,55 @@ export default function AdminSettings() {
 
           <AdminSection title="This phone" />
           <AdminGroup>
-            <AdminRow
+            <SwitchRow
+              icon={Moon}
               title="Dark mode"
-              right={
-                <AppSwitch
-                  label="Dark mode"
-                  value={theme === "dark"}
-                  onChange={toggleTheme}
-                />
-              }
+              value={theme === "dark"}
+              onChange={toggleTheme}
             />
           </AdminGroup>
           <AdminButton
             label="Log out"
-            kind="dangerOutline"
+            kind="outline"
+            icon={LogOut}
             onPress={() => setAskLogout(true)}
             style={styles.logout}
           />
           <Text style={[styles.account, { color: colors.textMuted }]}>
-            {[user?.name, user?.phone].filter(Boolean).join(", ")}
+            {[user?.name, formatPhone(user?.phone)].filter(Boolean).join(", ")}
           </Text>
         </ScrollView>
 
         {changed ? (
-          <View
-            style={[
-              styles.footer,
-              {
-                backgroundColor: colors.background,
-                borderTopColor: colors.border,
-                paddingBottom: Math.max(insets.bottom, 12),
-              },
-            ]}
-          >
-            <AdminButton
-              label="Undo"
-              kind="outline"
-              onPress={() => setForm(saved)}
-              disabled={saving}
-              style={styles.undo}
-            />
-            <AdminButton
-              label="Save changes"
-              onPress={save}
-              busy={saving}
-              disabled={Boolean(problem)}
-              style={styles.fill}
-            />
-          </View>
+          <BottomBar>
+            <View style={styles.actions}>
+              <AdminButton
+                label="Undo"
+                kind="outline"
+                onPress={() => setForm(saved)}
+                disabled={saving}
+                style={styles.undo}
+              />
+              <AdminButton
+                label="Save changes"
+                onPress={save}
+                busy={saving}
+                disabled={Boolean(problem)}
+                style={styles.fill}
+              />
+            </View>
+          </BottomBar>
         ) : null}
       </KeyboardAvoidingView>
 
       <AdminSheet
         visible={askLogout}
         title="Log out?"
-        text="You will need a new code to sign in again."
+        text="You will need a new code to log in again."
         confirmLabel="Log out"
-        danger
         onConfirm={() => {
           setAskLogout(false);
-          logout();
+          afterSheet(logout);
         }}
         onClose={() => setAskLogout(false)}
       />
@@ -310,15 +315,18 @@ function NumberRow({
   hint,
   unit,
   value,
+  wrong,
   onChange,
 }: {
   label: string;
   hint: string;
   unit?: string;
   value: string;
+  wrong: boolean;
   onChange: (text: string) => void;
 }) {
   const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
   return (
     <AdminRow
       title={label}
@@ -329,7 +337,11 @@ function NumberRow({
             styles.inputWrap,
             {
               backgroundColor: colors.background,
-              borderColor: colors.borderSoft,
+              borderColor: wrong
+                ? colors.statusDanger
+                : focused
+                  ? colors.text
+                  : colors.borderSoft,
             },
           ]}
         >
@@ -337,6 +349,8 @@ function NumberRow({
             style={[styles.input, webNoOutline, { color: colors.text }]}
             value={value}
             onChangeText={onChange}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             keyboardType="decimal-pad"
             selectTextOnFocus
             maxLength={5}
@@ -406,12 +420,6 @@ const styles = StyleSheet.create({
   unit: { fontSize: 15, marginLeft: 4 },
   logout: { marginHorizontal: 20, marginTop: 16 },
   account: { fontSize: 13, textAlign: "center", marginTop: 14 },
-  footer: {
-    flexDirection: "row",
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    borderTopWidth: 1,
-  },
+  actions: { flexDirection: "row", gap: 10 },
   undo: { minWidth: 96 },
 });

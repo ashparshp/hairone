@@ -2,9 +2,12 @@ import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../context/ThemeContext";
 import { Spacing } from "../constants/Spacing";
+import { once, PRESSED } from "./ui/Kit";
 
 export type BookingAction = {
   label: string;
+  /** Read aloud when the label is too short to say it all. */
+  accessibilityLabel?: string;
   icon: React.ComponentType<{ size?: number; color?: string }>;
   onPress: () => void;
 };
@@ -14,20 +17,27 @@ export function BookingActionRow({ actions }: { actions: BookingAction[] }) {
   const { colors } = useTheme();
   return (
     <View style={[styles.row, { borderTopColor: colors.border }]}>
-      {actions.map(({ label, icon: Icon, onPress }, index) => (
-        <TouchableOpacity
-          key={label}
-          style={[
-            styles.action,
-            index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.border },
-          ]}
-          onPress={onPress}
-          accessibilityRole="button"
-        >
-          <Icon size={18} color={colors.text} />
-          <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-        </TouchableOpacity>
-      ))}
+      {actions.map(
+        ({ label, accessibilityLabel, icon: Icon, onPress }, index) => (
+          <TouchableOpacity
+            key={label}
+            style={[
+              styles.action,
+              index > 0 && {
+                borderLeftWidth: 1,
+                borderLeftColor: colors.border,
+              },
+            ]}
+            onPress={once(onPress)}
+            activeOpacity={PRESSED}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel || label}
+          >
+            <Icon size={18} color={colors.text} />
+            <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
+          </TouchableOpacity>
+        ),
+      )}
     </View>
   );
 }

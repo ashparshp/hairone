@@ -14,6 +14,13 @@ import { checkForAppUpdate } from "../utils/updates";
 
 SplashScreen.preventAutoHideAsync();
 
+// Logging in or out swaps the whole app, so the one fades into the other.
+const SWAP = { animation: "fade" } as const;
+// What opens on top comes in from the side.
+const PAGE = {
+  animation: Platform.OS === "ios" ? "default" : "slide_from_right",
+} as const;
+
 function AppContent() {
   const { isLoading } = useAuth();
   const { theme, colors } = useTheme();
@@ -53,14 +60,14 @@ function AppContent() {
           animation: "none",
         }}
       >
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="salon" />
-        <Stack.Screen name="wallet" />
-        <Stack.Screen name="notifications" />
-        <Stack.Screen name="support/index" />
-        <Stack.Screen name="support/[id]" />
-        <Stack.Screen name="admin" />
+        <Stack.Screen name="(auth)" options={SWAP} />
+        <Stack.Screen name="(tabs)" options={SWAP} />
+        <Stack.Screen name="salon" options={PAGE} />
+        <Stack.Screen name="wallet" options={PAGE} />
+        <Stack.Screen name="notifications" options={PAGE} />
+        <Stack.Screen name="support/index" options={PAGE} />
+        <Stack.Screen name="support/[id]" options={PAGE} />
+        <Stack.Screen name="admin" options={SWAP} />
       </Stack>
       <StatusBar style={theme === "dark" ? "light" : "dark"} />
     </>

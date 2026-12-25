@@ -340,19 +340,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
 
-    // Navigate immediately; avoid waiting on network/storage
-    try {
-      router.replace('/(auth)/login');
-    } catch (e) {
-      console.log('Logout navigation failed', e);
-    }
+    // Without a user the routes below lead to the login page, once.
 
     // The phone is clean at once; the server may take its time.
     clearSessionCache().catch((e) =>
       console.log('Failed to clear local session storage', e),
     );
     if (oldToken) void endLogin(oldToken);
-  }, [router]);
+  }, []);
 
   // Register the logout function with the API interceptor
   useEffect(() => {

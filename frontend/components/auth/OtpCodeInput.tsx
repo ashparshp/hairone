@@ -36,6 +36,11 @@ export default function OtpCodeInput({
     return () => clearTimeout(id);
   }, [autoFocus]);
 
+  // The field is locked while a code is checked, which takes the focus away.
+  useEffect(() => {
+    if (error && editable) inputRef.current?.focus();
+  }, [error, editable]);
+
   return (
     <View style={styles.wrap}>
       <TextInput
@@ -70,10 +75,10 @@ export default function OtpCodeInput({
                 styles.box,
                 {
                   backgroundColor: colors.card,
-                  borderColor: error
-                    ? colors.statusDanger
-                    : active
-                      ? colors.text
+                  borderColor: active
+                    ? colors.text
+                    : error
+                      ? colors.statusDanger
                       : colors.border,
                 },
               ]}

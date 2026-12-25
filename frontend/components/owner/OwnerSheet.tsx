@@ -1,7 +1,8 @@
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { X } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { IconButton } from "../ui/Kit";
 import { BottomSheet, SheetScroll } from "../ui/Sheet";
 
 type OwnerSheetProps = {
@@ -13,11 +14,13 @@ type OwnerSheetProps = {
   children?: React.ReactNode;
   /** Buttons that stay in view while the rest scrolls. */
   footer?: React.ReactNode;
+  /** Off when the footer has its own way out, such as Back or Cancel. */
+  closeButton?: boolean;
   onClose: () => void;
 };
 
 /**
- * Bottom sheet of the owner's screens, in the colour of a page. The content brings its own side
+ * Bottom sheet of the owner's screens. The content brings its own side
  * padding of 20, so groups, chips and segments of the Kit fit in directly.
  */
 export function OwnerSheet({
@@ -27,15 +30,12 @@ export function OwnerSheet({
   error,
   children,
   footer,
+  closeButton = true,
   onClose,
 }: OwnerSheetProps) {
   const { colors } = useTheme();
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      style={[styles.sheet, { backgroundColor: colors.background }]}
-    >
+    <BottomSheet visible={visible} onClose={onClose} style={styles.sheet}>
       <View style={styles.header}>
         <Text
           style={[styles.title, { color: colors.text }]}
@@ -44,14 +44,14 @@ export function OwnerSheet({
         >
           {title}
         </Text>
-        <TouchableOpacity
-          style={styles.close}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        >
-          <X size={22} color={colors.textMuted} />
-        </TouchableOpacity>
+        {closeButton ? (
+          <IconButton
+            icon={X}
+            label="Close"
+            onPress={onClose}
+            style={styles.close}
+          />
+        ) : null}
       </View>
       <SheetScroll>
         {text ? (
@@ -77,8 +77,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingLeft: 20,
-    paddingRight: 8,
+    paddingHorizontal: 20,
   },
   title: {
     flex: 1,
@@ -88,12 +87,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     paddingVertical: 8,
   },
-  close: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  close: { marginRight: -12 },
   text: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20 },
   error: {
     fontSize: 14,

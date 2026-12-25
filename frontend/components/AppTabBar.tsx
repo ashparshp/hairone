@@ -14,14 +14,18 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Haptics from "expo-haptics";
 import { useTheme } from "../context/ThemeContext";
 import { Spacing } from "../constants/Spacing";
+import { tick } from "../utils/haptics";
+import { Pop } from "./AnimatedViews";
+import { justPressed } from "./ui/Kit";
 
 const INDICATOR_WIDTH = 24;
 const INDICATOR_HEIGHT = 3;
 const BAR_PAD_H = 4;
+const FADE = 28;
 
 const SNAP = {
   duration: 160,
@@ -104,13 +108,12 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
       pointerEvents="box-none"
       style={[styles.wrap, { paddingBottom: bottomPad }, style]}
     >
-      {/* Keeps the list from showing in the strip under the bar. */}
-      <View
+      {/* The list fades out before it reaches the bar. */}
+      <LinearGradient
         pointerEvents="none"
-        style={[
-          styles.under,
-          { height: bottomPad + 32, backgroundColor: colors.background },
-        ]}
+        colors={[`${colors.background}00`, colors.background]}
+        locations={[0, 0.6]}
+        style={[styles.under, { height: bottomPad + 62 + FADE }]}
       />
       <View
         style={[
@@ -136,14 +139,16 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
         {tabs.map((item, index) => {
           const isActive = item.routeName === selectedRoute;
           const Icon = item.icon;
-          const color = isActive ? colors.tint : colors.textMuted;
+          const color = isActive ? colors.text : colors.textMuted;
 
           const onPress = () => {
-            if (item.routeName === selectedRoute) return;
+            if (justPressed()) return;
 
             // Update UI immediately — don't wait for screen change
-            setSelectedRoute(item.routeName);
-            runIndicatorTo(index);
+            if (!isActive) {
+              setSelectedRoute(item.routeName);
+              runIndicatorTo(index);
+            }
 
             const target = state.routes.find(
               (r: any) => r.name === item.routeName,
@@ -154,10 +159,9 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
               canPreventDefault: true,
             });
 
-            if (!event.defaultPrevented) {
-              if (Platform.OS !== "web") {
-                Haptics.selectionAsync().catch(() => {});
-              }
+            // The open tab only hears the press, and its list goes to the top.
+            if (!isActive && !event.defaultPrevented) {
+              tick();
               navigation.navigate(item.routeName);
             }
           };
@@ -176,7 +180,7 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
               }
               accessibilityState={{ selected: isActive }}
             >
-              <View>
+              <Pop on={isActive}>
                 <Icon
                   size={22}
                   color={color}
@@ -197,7 +201,7 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
                     </Text>
                   </View>
                 ) : null}
-              </View>
+              </Pop>
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit

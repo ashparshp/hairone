@@ -1,5 +1,5 @@
 import { Shop, User } from "../types";
-import { indiaMoment, indiaToday } from "./date";
+import { indiaMoment, indiaToday, listDays } from "./date";
 
 /** Normalize `user.myShopId` whether it is a string or populated `{ _id }`. */
 export function getMyShopId(
@@ -37,3 +37,15 @@ export const isTimeStillOpen = (
   if (date !== indiaToday(now)) return true;
   return indiaMoment(date, time) > now + (shop.minBookingNotice || 0) * 60000;
 };
+
+const MAX_DAYS_AHEAD = 30;
+
+/** Today and the days after it, as far ahead as the salon takes bookings. */
+export const listBookingDays = (
+  shop: Pick<Shop, "maxBookingNotice"> | null | undefined,
+  now: number,
+): string[] =>
+  listDays(
+    indiaToday(now),
+    Math.min(shop?.maxBookingNotice || MAX_DAYS_AHEAD, MAX_DAYS_AHEAD) + 1,
+  );

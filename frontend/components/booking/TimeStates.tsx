@@ -1,47 +1,46 @@
 import React from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { Group } from "../ui/Kit";
+import { TIME_GAP, TIME_HEIGHT } from "../BookingTimeGrid";
+import { Button, Group, Pulse } from "../ui/Kit";
 
+/** Holds the place of the times, so the page does not jump when they come. */
 export function TimesLoading() {
-  const { colors } = useTheme();
   return (
-    <ActivityIndicator
-      color={colors.textMuted}
-      style={styles.loading}
-      accessibilityLabel="Loading"
-    />
+    <View accessibilityLabel="Loading">
+      <Pulse style={styles.loadingPart} />
+      <View style={styles.loading}>
+        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+          <View key={i} style={styles.loadingCell}>
+            <Pulse style={styles.loadingTime} />
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 
 type TimeNoteProps = {
   text: string;
-  onRetry?: () => void;
+  action?: string;
+  onAction?: () => void;
 };
 
 /** Takes the place of the times when there are none to choose. */
-export function TimeNote({ text, onRetry }: TimeNoteProps) {
+export function TimeNote({ text, action, onAction }: TimeNoteProps) {
   const { colors } = useTheme();
   return (
     <Group>
       <View style={styles.card}>
         <Text style={[styles.text, { color: colors.textMuted }]}>{text}</Text>
-        {onRetry ? (
-          <TouchableOpacity
+        {action && onAction ? (
+          <Button
+            label={action}
+            kind="plain"
+            size="small"
+            onPress={onAction}
             style={styles.retry}
-            onPress={onRetry}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.retryText, { color: colors.text }]}>
-              Try again
-            </Text>
-          </TouchableOpacity>
+          />
         ) : null}
       </View>
     </Group>
@@ -62,20 +61,24 @@ export function EarliestTime({ when, note }: { when: string; note: string }) {
 }
 
 const styles = StyleSheet.create({
-  loading: { minHeight: 72 },
+  loading: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginHorizontal: 20 - TIME_GAP / 2,
+    marginVertical: -TIME_GAP / 2,
+  },
+  loadingPart: {
+    width: 58,
+    height: 11,
+    borderRadius: 6,
+    marginLeft: 20,
+    marginTop: 3,
+    marginBottom: 10,
+  },
+  loadingCell: { width: "33.333%", padding: TIME_GAP / 2 },
+  loadingTime: { height: TIME_HEIGHT, borderRadius: 14 },
   card: { paddingHorizontal: 16, paddingVertical: 14 },
   when: { fontSize: 18, lineHeight: 24, fontWeight: "700", marginBottom: 2 },
   text: { fontSize: 14, lineHeight: 20 },
-  retry: {
-    minHeight: 44,
-    justifyContent: "center",
-    alignSelf: "flex-start",
-    paddingRight: 16,
-    marginBottom: -10,
-  },
-  retryText: {
-    fontSize: 14,
-    fontWeight: "600",
-    textDecorationLine: "underline",
-  },
+  retry: { alignSelf: "flex-start", marginTop: 12 },
 });

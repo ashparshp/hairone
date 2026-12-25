@@ -14,7 +14,8 @@ import { ChevronLeft } from "lucide-react-native";
 import OtpCodeInput from "../../components/auth/OtpCodeInput";
 import PhoneNumberField from "../../components/auth/PhoneNumberField";
 import Logo from "../../components/Logo";
-import { Button } from "../../components/ui/Kit";
+import { Button, once, PRESSED, TextButton } from "../../components/ui/Kit";
+import { FadeInView, SlideInView } from "../../components/AnimatedViews";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
@@ -27,6 +28,7 @@ export default function LoginScreen() {
   const { showToast } = useToast();
 
   const [step, setStep] = useState<1 | 2>(1);
+  const [seenCode, setSeenCode] = useState(false);
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
   const [otpError, setOtpError] = useState("");
@@ -36,6 +38,12 @@ export default function LoginScreen() {
 
   const verifyingRef = useRef(false);
   const phoneValid = Boolean(normalizeIndianPhone(phone));
+  const phoneError =
+    phone.length > 10
+      ? "This number is too long. Use 10 digits."
+      : phone.length === 10 && !phoneValid
+        ? "Check this number. It should start with 6, 7, 8 or 9."
+        : undefined;
   const canSubmit =
     !loading && (step === 1 ? phoneValid : otp.length === 4);
 
@@ -79,6 +87,7 @@ export default function LoginScreen() {
       setOtp("");
       setOtpError("");
       setStep(2);
+      setSeenCode(true);
       setResendIn(30);
     } catch (e: any) {
       console.log("OTP Error:", e);
@@ -110,12 +119,17 @@ export default function LoginScreen() {
     } catch (e: any) {
       console.log("Login Error", e);
       setOtp("");
-      const msg = e.response?.data?.message || "Invalid OTP";
-      if (typeof msg === "string" && msg.toLowerCase().includes("suspended")) {
+      const msg = String(
+        e.response?.data?.message ||
+          "Could not check the code. Check your connection and try again.",
+      );
+      if (msg.toLowerCase().includes("suspended")) {
         showToast(msg, "error");
         setStep(1);
       } else {
-        setOtpError(String(msg));
+        setOtpError(
+          msg === "Invalid OTP" ? "That code is not right. Try again." : msg,
+        );
       }
     } finally {
       setLoading(false);
@@ -147,100 +161,91 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <View style={styles.top}>
-            {step === 1 ? (
-              <View style={styles.logo}>
-                <Logo width={LOGO_WIDTH} height={(LOGO_WIDTH * 200) / 512} />
-              </View>
-            ) : (
-              <TouchableOpacity
-                onPress={handleChangeNumber}
-                disabled={loading}
-                style={styles.back}
-                accessibilityRole="button"
-                accessibilityLabel="Back"
-              >
-                <ChevronLeft size={26} color={colors.text} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <Text
-            style={[styles.title, { color: colors.text }]}
-            accessibilityRole="header"
-          >
-            {step === 1 ? "Log in or sign up" : "Enter the code"}
-          </Text>
-          <Text style={[styles.text, { color: colors.textMuted }]}>
-            {step === 1
-              ? "We will send a 4-digit code to your phone."
-              : `We sent 4 digits to ${shownPhone}.`}
-          </Text>
-
-          {step === 1 ? (
-            <PhoneNumberField
-              value={phone}
-              onChangeText={handlePhoneChange}
-              error={
-                phone.length > 10
-                  ? "This number is too long. Use 10 digits."
-                  : undefined
-              }
-              editable={!loading}
-              autoFocus
-              onSubmitEditing={() => {
-                if (phoneValid && !loading) handleSendOtp();
-              }}
-            />
-          ) : (
-            <OtpCodeInput
-              value={otp}
-              onChangeText={(text) => {
-                setOtp(text);
-                setOtpError("");
-              }}
-              error={otpError}
-              editable={!loading}
-            />
-          )}
-
-          <Button
-            label="Continue"
-            onPress={() => (step === 1 ? handleSendOtp() : handleLogin())}
-            busy={loading}
-            disabled={!canSubmit}
-            style={styles.button}
-          />
-
-          {step === 2 ? (
-            <View style={styles.links}>
-              <TouchableOpacity
-                onPress={handleSendOtp}
-                disabled={loading || resendIn > 0}
-                style={styles.link}
-                accessibilityRole="button"
-              >
-                <Text
-                  style={[
-                    styles.linkText,
-                    { color: resendIn > 0 ? colors.textMuted : colors.text },
-                  ]}
+          <FadeInView duration={380}>
+            <View style={styles.top}>
+              {step === 1 ? (
+                <View style={styles.logo}>
+                  <Logo width={LOGO_WIDTH} height={(LOGO_WIDTH * 200) / 512} />
+                </View>
+              ) : (
+                <TouchableOpacity
+                  onPress={once(handleChangeNumber)}
+                  disabled={loading}
+                  style={styles.back}
+                  activeOpacity={PRESSED}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
                 >
-                  {resendIn > 0 ? `New code in ${resendIn}s` : "Send a new code"}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleChangeNumber}
-                disabled={loading}
-                style={styles.link}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.linkText, { color: colors.text }]}>
-                  Change number
-                </Text>
-              </TouchableOpacity>
+                  <ChevronLeft size={26} color={colors.text} />
+                </TouchableOpacity>
+              )}
             </View>
-          ) : null}
+
+            <SlideInView
+              key={step}
+              from={step === 2 ? "right" : seenCode ? "left" : "none"}
+            >
+              <Text
+                style={[styles.title, { color: colors.text }]}
+                accessibilityRole="header"
+              >
+                {step === 1 ? "Log in or sign up" : "Enter the code"}
+              </Text>
+              <Text style={[styles.text, { color: colors.textMuted }]}>
+                {step === 1
+                  ? "We will send a 4-digit code to your phone."
+                  : `We sent 4 digits to ${shownPhone}.`}
+              </Text>
+
+              {step === 1 ? (
+                <PhoneNumberField
+                  value={phone}
+                  onChangeText={handlePhoneChange}
+                  error={phoneError}
+                  editable={!loading}
+                  autoFocus
+                  onSubmitEditing={() => {
+                    if (phoneValid && !loading) handleSendOtp();
+                  }}
+                />
+              ) : (
+                <OtpCodeInput
+                  value={otp}
+                  onChangeText={(text) => {
+                    setOtp(text);
+                    setOtpError("");
+                  }}
+                  error={otpError}
+                  editable={!loading}
+                />
+              )}
+
+              <Button
+                label="Continue"
+                onPress={() => (step === 1 ? handleSendOtp() : handleLogin())}
+                busy={loading}
+                disabled={!canSubmit}
+                style={styles.button}
+              />
+
+              {step === 2 ? (
+                <View style={styles.links}>
+                  <TextButton
+                    label={
+                      resendIn > 0 ? `New code in ${resendIn}s` : "Send a new code"
+                    }
+                    onPress={handleSendOtp}
+                    disabled={loading || resendIn > 0}
+                  />
+                  <TextButton
+                    label="Change number"
+                    onPress={handleChangeNumber}
+                    disabled={loading}
+                  />
+                </View>
+              ) : null}
+            </SlideInView>
+          </FadeInView>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -280,6 +285,4 @@ const styles = StyleSheet.create({
     columnGap: 16,
     marginTop: 8,
   },
-  link: { minHeight: 44, justifyContent: "center" },
-  linkText: { fontSize: 15, fontWeight: "600" },
 });

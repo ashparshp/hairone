@@ -1,4 +1,5 @@
 import { useFocusEffect, useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { Plus, Scissors, Store, TrendingUp } from "lucide-react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -64,6 +65,8 @@ const getDuty = (barber: any) => {
 };
 
 export default function DashboardScreen() {
+  const list = useRef<ScrollView>(null);
+  useScrollToTop(list);
   const { user, refreshUser } = useAuth();
   const { news } = useNotifications();
   const { colors } = useTheme();
@@ -227,6 +230,7 @@ export default function DashboardScreen() {
   return (
     <Screen>
       <ScrollView
+        ref={list}
         contentContainerStyle={styles.scroll}
         refreshControl={
           <RefreshControl
@@ -284,13 +288,15 @@ export default function DashboardScreen() {
           <Row
             icon={Scissors}
             title="Services"
-            subtitle="Menu and prices"
+            subtitle={
+              shop.services?.length ? "Menu and prices" : "Add your first service"
+            }
             onPress={() => go("/salon/manage-services")}
           />
           <Row
             icon={Store}
             title="Shop details"
-            subtitle="Name, photo, location and booking rules"
+            subtitle="Photo, location and booking rules"
             onPress={() => go("/salon/shop-details")}
           />
         </Group>
@@ -306,7 +312,7 @@ export default function DashboardScreen() {
                   <UserAvatar uri={barber.avatar} name={barber.name} size={40} />
                 }
                 title={barber.name}
-                subtitle={`${barber.startHour} to ${barber.endHour}`}
+                subtitle={`${barber.startHour} – ${barber.endHour}`}
                 valueNote={duty}
                 valueNoteTone={duty === "On duty" ? "success" : "muted"}
                 onPress={() =>
@@ -319,11 +325,16 @@ export default function DashboardScreen() {
             );
           })}
           <Row
-            icon={Plus}
+            left={
+              <View style={[styles.plus, { backgroundColor: colors.surfaceSoft }]}>
+                <Plus size={20} color={colors.text} />
+              </View>
+            }
             title={barbers.length ? "Add a barber" : "Add your first barber"}
             subtitle={
               barbers.length ? undefined : "Customers can book as soon as you have one"
             }
+            chevron={false}
             onPress={() => go("/salon/manage-barber")}
           />
         </Group>
@@ -346,6 +357,14 @@ const styles = StyleSheet.create({
   address: { flex: 1, fontSize: 14, lineHeight: 20 },
   cards: { gap: 12, paddingHorizontal: 20 },
   wide: { marginHorizontal: -20 },
+  // As big as the pictures of the barbers above it.
+  plus: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   message: { padding: 16 },
   messageTitle: { fontSize: 18, fontWeight: "700", marginBottom: 4 },
   messageText: { fontSize: 15, lineHeight: 21 },

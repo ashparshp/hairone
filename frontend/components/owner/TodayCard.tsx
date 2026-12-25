@@ -110,6 +110,7 @@ export function TodayCard({
             title={getVisitName(visit)}
             titleLines={1}
             subtitle={describe(visit)}
+            onPress={onOpenToday}
           />
         ))}
         {laterToday.length > NEXT_ROWS ? (

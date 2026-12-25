@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTheme } from "../../../context/ThemeContext";
 import { useToast } from "../../../context/ToastContext";
@@ -60,9 +60,11 @@ export default function AdminTicket() {
         }
         onBack={() => router.back()}
         right={
-          <View style={styles.call}>
-            <CallButton phone={person?.phone} name={person?.name} />
-          </View>
+          <CallButton
+            phone={person?.phone}
+            name={person?.name}
+            look="outline"
+          />
         }
       />
       <Conversation
@@ -80,9 +82,9 @@ export default function AdminTicket() {
             <AdminButton
               label={closed ? "Reopen" : "Close conversation"}
               kind="outline"
+              size="small"
               onPress={toggleClosed}
               busy={closing}
-              style={styles.close}
             />
           </>
         }
@@ -92,7 +94,5 @@ export default function AdminTicket() {
 }
 
 const styles = StyleSheet.create({
-  call: { marginRight: -4 },
   closed: { fontSize: 14, marginBottom: 10 },
-  close: { minHeight: 44 },
 });

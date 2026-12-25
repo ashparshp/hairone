@@ -13,9 +13,18 @@ import {
   View,
   type StyleProp,
   type TextInputProps,
+  type ViewProps,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import Reanimated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import {
   ChevronLeft,
   ChevronRight,
@@ -25,8 +34,13 @@ import {
 } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
+import { tick } from "../../utils/haptics";
+import { EASE_OUT, Pop } from "../AnimatedViews";
+import { Press } from "./Press";
 
 export const TAB_BAR_SPACE = 116;
+/** How far everything that is not a row fades while it is pressed. */
+export const PRESSED = 0.7;
 
 export function Screen({ children }: { children: React.ReactNode }) {
   const { colors } = useTheme();
@@ -53,8 +67,9 @@ export function Header({ title, onBack, right }: HeaderProps) {
     <View style={[styles.header, onBack && styles.headerCompact]}>
       {onBack ? (
         <TouchableOpacity
-          onPress={onBack}
+          onPress={once(onBack)}
           style={styles.back}
+          activeOpacity={PRESSED}
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
@@ -82,12 +97,31 @@ type SegmentsProps<K extends string> = {
   onChange: (key: K) => void;
 };
 
+const SLIDE = { duration: 200, easing: EASE_OUT };
+
 export function Segments<K extends string>({
   items,
   value,
   onChange,
 }: SegmentsProps<K>) {
   const { colors, theme } = useTheme();
+  const places = useRef<Partial<Record<K, { x: number; width: number }>>>({});
+  const [placed, setPlaced] = useState(false);
+  const left = useSharedValue(0);
+  const width = useSharedValue(0);
+
+  useEffect(() => {
+    const place = places.current[value];
+    if (!place) return;
+    left.value = withTiming(place.x, SLIDE);
+    width.value = withTiming(place.width, SLIDE);
+  }, [value, left, width]);
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    width: width.value,
+    transform: [{ translateX: left.value }],
+  }));
+
   const track = theme === "dark" ? colors.card : colors.surfaceStrong;
   const thumb = theme === "dark" ? colors.surfaceStrong : colors.card;
   return (
@@ -95,23 +129,46 @@ export function Segments<K extends string>({
       style={[styles.segments, { backgroundColor: track }]}
       accessibilityRole="tablist"
     >
+      {placed ? (
+        <Reanimated.View
+          pointerEvents="none"
+          style={[styles.thumb, { backgroundColor: thumb }, thumbStyle]}
+        />
+      ) : null}
       {items.map((item) => {
         const active = item.key === value;
         return (
           <TouchableOpacity
             key={item.key}
-            style={[styles.segment, active && { backgroundColor: thumb }]}
-            onPress={() => onChange(item.key)}
-            activeOpacity={0.8}
+            style={[
+              styles.segment,
+              // Until its place is known, the colour does not have to move.
+              active && !placed && { backgroundColor: thumb },
+            ]}
+            onLayout={(e) => {
+              const place = e.nativeEvent.layout;
+              places.current[item.key] = place;
+              if (!active) return;
+              left.value = place.x;
+              width.value = place.width;
+              setPlaced(true);
+            }}
+            onPress={() => {
+              if (!active) tick();
+              onChange(item.key);
+            }}
+            activeOpacity={PRESSED}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
           >
             <Text
               style={[
                 styles.segmentText,
-                { color: active ? colors.text : colors.textMuted },
+                { color: active ? colors.text : colors.statusInfo },
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
               {item.label}
               {item.count ? `  ${item.count}` : ""}
@@ -135,7 +192,7 @@ export function SearchBox({ value, onChange, placeholder }: SearchProps) {
     <View
       style={[
         styles.search,
-        { backgroundColor: colors.card, borderColor: colors.border },
+        { backgroundColor: colors.card, borderColor: colors.borderSoft },
       ]}
     >
       <Search size={18} color={colors.textMuted} />
@@ -164,7 +221,21 @@ export function SearchBox({ value, onChange, placeholder }: SearchProps) {
   );
 }
 
-export function Section({ title, right }: { title: string; right?: string }) {
+export function Section({
+  title,
+  right,
+  action,
+  actionLabel = action,
+  onAction,
+}: {
+  title: string;
+  right?: string;
+  /** A short word such as "Change", to press. */
+  action?: string;
+  /** Says what it changes, for who cannot see the title next to it. */
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   const { colors } = useTheme();
   return (
     <View style={styles.section}>
@@ -178,6 +249,19 @@ export function Section({ title, right }: { title: string; right?: string }) {
         <Text style={[styles.sectionRight, { color: colors.textMuted }]}>
           {right}
         </Text>
+      ) : null}
+      {action ? (
+        <TouchableOpacity
+          onPress={once(onAction)}
+          hitSlop={14}
+          activeOpacity={PRESSED}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+        >
+          <Text style={[styles.sectionAction, { color: colors.text }]}>
+            {action}
+          </Text>
+        </TouchableOpacity>
       ) : null}
     </View>
   );
@@ -202,15 +286,10 @@ export function Group({
       ]}
     >
       {rows.map((row, index) => (
-        <View
-          key={index}
-          style={
-            index > 0 && {
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: colors.borderSoft,
-            }
-          }
-        >
+        <View key={index}>
+          {index > 0 ? (
+            <View style={[styles.line, { backgroundColor: colors.border }]} />
+          ) : null}
           {row}
         </View>
       ))}
@@ -233,6 +312,22 @@ export const useToneColor = () => {
 };
 
 export type KitIcon = React.ComponentType<{ size?: number; color?: string }>;
+
+/** The icon at the start of a row, on a soft square of its own. */
+export function IconTile({
+  icon: Icon,
+  color,
+}: {
+  icon: KitIcon;
+  color?: string;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.tile, { backgroundColor: colors.surfaceSoft }]}>
+      <Icon size={19} color={color ?? colors.text} />
+    </View>
+  );
+}
 
 type RowProps = {
   title: string;
@@ -273,7 +368,7 @@ export function Row({
   const toneColor = useToneColor();
   const content = (
     <>
-      {Icon ? <Icon size={20} color={toneColor(titleTone)} /> : null}
+      {Icon ? <IconTile icon={Icon} color={toneColor(titleTone)} /> : null}
       {left}
       <View style={styles.rowText}>
         <Text
@@ -321,7 +416,7 @@ export function Row({
   return onPress ? (
     <TouchableOpacity
       style={styles.row}
-      onPress={onPress}
+      onPress={once(onPress)}
       activeOpacity={0.6}
       accessibilityRole="button"
     >
@@ -367,19 +462,29 @@ export function InfoRow({
   );
 }
 
+/**
+ * The next step often has its button in the same place. Without this pause a
+ * double tap on "Cancel visit" would also confirm it.
+ */
+const PAUSE = 500;
+let lastPress = 0;
+export const justPressed = () => Date.now() - lastPress < PAUSE;
+export const once = (action?: () => void) => () => {
+  if (justPressed()) return;
+  lastPress = Date.now();
+  action?.();
+};
+
 type ButtonProps = {
   label: string;
   onPress: () => void;
-  /** outline and dangerOutline sit on the page; plain and dangerPlain on a card. */
-  kind?:
-    | "primary"
-    | "plain"
-    | "outline"
-    | "danger"
-    | "dangerPlain"
-    | "dangerOutline";
+  /** outline sits on the page or a sheet, plain on a card. */
+  kind?: "primary" | "plain" | "outline";
+  size?: "normal" | "small";
+  icon?: KitIcon;
   busy?: boolean;
   disabled?: boolean;
+  /** Only for the place in the layout, such as flex or margin. */
   style?: StyleProp<ViewStyle>;
 };
 
@@ -387,44 +492,194 @@ export function Button({
   label,
   onPress,
   kind = "primary",
+  size = "normal",
+  icon: Icon,
   busy,
   disabled,
   style,
 }: ButtonProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
+  const small = size === "small";
+  const off = Boolean(disabled && !busy);
   const look = {
     primary: [colors.buttonBackground, colors.buttonText],
     plain: [colors.surfaceSoft, colors.text],
     outline: [colors.card, colors.text],
-    danger: [colors.statusDanger, colors.actionOnDanger],
-    dangerPlain: [colors.surfaceSoft, colors.statusDanger],
-    dangerOutline: [colors.card, colors.statusDanger],
   }[kind];
+  // Its own quiet colours: a faded black button still looks ready to press.
+  const offFill = theme === "dark" ? colors.surfaceSoft : colors.surfaceStrong;
+  const fill = off ? offFill : look[0];
+  const color = off ? colors.textMuted : look[1];
+  const outlined = kind === "outline";
   return (
-    <TouchableOpacity
+    <Press
       style={[
         styles.button,
-        { backgroundColor: look[0] },
-        (kind === "outline" || kind === "dangerOutline") && {
+        small && styles.buttonSmall,
+        { backgroundColor: fill },
+        outlined && {
           borderWidth: 1,
-          borderColor: colors.border,
+          borderColor: off ? fill : colors.border,
         },
-        disabled && !busy && styles.disabled,
         style,
       ]}
-      onPress={onPress}
+      onPress={once(onPress)}
       disabled={disabled || busy}
-      activeOpacity={0.8}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
     >
       {busy ? (
-        <ActivityIndicator color={look[1]} />
+        <ActivityIndicator color={color} />
       ) : (
-        <Text style={[styles.buttonText, { color: look[1] }]}>{label}</Text>
+        <>
+          {Icon ? <Icon size={small ? 16 : 18} color={color} /> : null}
+          <Text
+            style={[
+              styles.buttonText,
+              small && styles.buttonTextSmall,
+              { color },
+            ]}
+          >
+            {label}
+          </Text>
+        </>
+      )}
+    </Press>
+  );
+}
+
+/** A quiet action made of words, for the second or third thing to do. */
+export function TextButton({
+  label,
+  onPress,
+  tone = "default",
+  icon: Icon,
+  busy,
+  disabled,
+  accessibilityLabel = label,
+  style,
+}: {
+  label: string;
+  onPress: () => void;
+  tone?: "default" | "muted";
+  icon?: KitIcon;
+  busy?: boolean;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors } = useTheme();
+  const toneColor = useToneColor();
+  const color = disabled ? colors.textMuted : toneColor(tone);
+  return (
+    <TouchableOpacity
+      style={[styles.textButton, style]}
+      onPress={once(onPress)}
+      disabled={disabled || busy}
+      activeOpacity={PRESSED}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: Boolean(disabled || busy), busy }}
+    >
+      {busy ? (
+        <ActivityIndicator color={color} />
+      ) : (
+        <>
+          {Icon ? <Icon size={18} color={color} /> : null}
+          <Text style={[styles.textButtonText, { color }]}>{label}</Text>
+        </>
       )}
     </TouchableOpacity>
+  );
+}
+
+/** A button that is only an icon. The label is read aloud. */
+export function IconButton({
+  icon: Icon,
+  label,
+  onPress,
+  look = "none",
+  square,
+  muted,
+  fill,
+  selected,
+  disabled,
+  style,
+}: {
+  icon: React.ComponentType<{ size?: number; color?: string; fill?: string }>;
+  label: string;
+  onPress: () => void;
+  /** soft on a card, outline on the page, photo on a picture or on black. */
+  look?: "none" | "soft" | "outline" | "photo";
+  /** As high as a button or field it stands next to. */
+  square?: boolean;
+  muted?: boolean;
+  /** Fills the shape of the icon, for example a saved heart. */
+  fill?: string;
+  selected?: boolean;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors } = useTheme();
+  const color =
+    look === "photo"
+      ? colors.white
+      : muted || disabled
+        ? colors.textMuted
+        : colors.text;
+  return (
+    <Press
+      scaleTo={0.92}
+      style={[
+        styles.iconButton,
+        square && styles.iconSquare,
+        look === "soft" && { backgroundColor: colors.surfaceSoft },
+        look === "outline" && {
+          backgroundColor: colors.card,
+          borderWidth: 1,
+          borderColor: square ? colors.borderSoft : colors.border,
+        },
+        look === "photo" && styles.iconPhoto,
+        style,
+      ]}
+      onPress={once(onPress)}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled, selected }}
+    >
+      <Pop on={Boolean(fill)}>
+        <Icon size={square ? 20 : 22} color={color} fill={fill || "none"} />
+      </Pop>
+    </Press>
+  );
+}
+
+/** The bar that keeps the main button of a page in view. */
+export function BottomBar({
+  children,
+  onLayout,
+}: {
+  children: React.ReactNode;
+  onLayout?: ViewProps["onLayout"];
+}) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      onLayout={onLayout}
+      style={[
+        styles.bottomBar,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          paddingBottom: Math.max(insets.bottom, 14),
+        },
+      ]}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -442,7 +697,7 @@ export function Chip({
 }) {
   const { colors } = useTheme();
   return (
-    <TouchableOpacity
+    <Press
       style={[
         styles.chip,
         {
@@ -451,8 +706,10 @@ export function Chip({
         },
         style,
       ]}
-      onPress={onPress}
-      activeOpacity={0.8}
+      onPress={() => {
+        if (!active) tick();
+        onPress();
+      }}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >
@@ -465,7 +722,7 @@ export function Chip({
       >
         {label}
       </Text>
-    </TouchableOpacity>
+    </Press>
   );
 }
 
@@ -513,7 +770,7 @@ export function Field({
     ? colors.statusDanger
     : focused
       ? colors.text
-      : colors.border;
+      : colors.borderSoft;
   return (
     <View style={containerStyle}>
       {label ? (
@@ -594,23 +851,78 @@ export function AppSwitch({
   );
 }
 
-export function CallButton({ phone, name }: { phone?: string; name?: string }) {
+/** The whole row is the switch, so it is easy to hit. */
+export function SwitchRow({
+  title,
+  text,
+  icon: Icon,
+  value,
+  onChange,
+  style,
+}: {
+  title: string;
+  text?: string;
+  icon?: KitIcon;
+  value: boolean;
+  onChange: (value: boolean) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
   const { colors } = useTheme();
+  return (
+    <TouchableOpacity
+      style={[styles.row, style]}
+      onPress={() => onChange(!value)}
+      activeOpacity={0.6}
+      accessibilityRole="switch"
+      aria-checked={value}
+      accessibilityLabel={title}
+      accessibilityHint={text}
+    >
+      {Icon ? <IconTile icon={Icon} /> : null}
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, { color: colors.text }]}>{title}</Text>
+        {text ? (
+          <Text style={[styles.rowSub, { color: colors.textMuted }]}>
+            {text}
+          </Text>
+        ) : null}
+      </View>
+      <View
+        pointerEvents="none"
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <AppSwitch label={title} value={value} onChange={onChange} />
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+export function CallButton({
+  phone,
+  name,
+  look = "soft",
+  square,
+}: {
+  phone?: string;
+  name?: string;
+  look?: "soft" | "outline";
+  square?: boolean;
+}) {
   const { showToast } = useToast();
   if (!phone) return null;
   return (
-    <TouchableOpacity
-      style={[styles.call, { backgroundColor: colors.surfaceSoft }]}
+    <IconButton
+      icon={Phone}
+      label={`Call ${name || phone}`}
+      look={look}
+      square={square}
       onPress={() =>
         Linking.openURL(`tel:${phone}`).catch(() =>
           showToast("Could not start the call", "error"),
         )
       }
-      accessibilityRole="button"
-      accessibilityLabel={`Call ${name || phone}`}
-    >
-      <Phone size={18} color={colors.text} />
-    </TouchableOpacity>
+    />
   );
 }
 
@@ -661,19 +973,16 @@ export function Failed({
   title?: string;
 }) {
   return (
-    <View style={styles.state}>
-      <Empty title={title} text="Check your connection and try again." />
-      <Button
-        label="Try again"
-        kind="primary"
-        onPress={onRetry}
-        style={styles.retry}
-      />
-    </View>
+    <Empty
+      title={title}
+      text="Check your connection and try again."
+      action="Try again"
+      onAction={onRetry}
+    />
   );
 }
 
-function Pulse({ style }: { style: StyleProp<ViewStyle> }) {
+export function Pulse({ style }: { style: StyleProp<ViewStyle> }) {
   const { colors } = useTheme();
   const opacity = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
@@ -779,12 +1088,7 @@ export function ListItem({
       ]}
     >
       {!first ? (
-        <View
-          style={{
-            height: StyleSheet.hairlineWidth,
-            backgroundColor: colors.borderSoft,
-          }}
-        />
+        <View style={[styles.line, { backgroundColor: colors.border }]} />
       ) : null}
       {children}
     </View>
@@ -817,7 +1121,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginHorizontal: 20,
     marginBottom: 16,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 3,
   },
   segment: {
@@ -825,11 +1129,18 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: "auto",
-    minHeight: 40,
-    borderRadius: 10,
+    minHeight: 44,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 6,
+  },
+  thumb: {
+    position: "absolute",
+    top: 3,
+    bottom: 3,
+    left: 0,
+    borderRadius: 11,
   },
   segmentText: { fontSize: 14, fontWeight: "600" },
   search: {
@@ -854,12 +1165,15 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { fontSize: 15, fontWeight: "700" },
   sectionRight: { fontSize: 14 },
+  sectionAction: { fontSize: 14, fontWeight: "600" },
   group: {
     marginHorizontal: 20,
     borderRadius: 18,
     borderWidth: 1,
     overflow: "hidden",
   },
+  // Starts where the text of a row does, so the rows read as one surface.
+  line: { height: 1, marginLeft: 16 },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -867,6 +1181,13 @@ const styles = StyleSheet.create({
     minHeight: 60,
     paddingHorizontal: 16,
     paddingVertical: 13,
+  },
+  tile: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
   },
   rowText: { flex: 1 },
   rowTitle: { fontSize: 16, fontWeight: "600" },
@@ -893,17 +1214,48 @@ const styles = StyleSheet.create({
   },
   strong: { fontWeight: "700" },
   button: {
+    flexDirection: "row",
+    gap: 8,
     minHeight: 50,
     borderRadius: 14,
     paddingHorizontal: 20,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonText: { fontSize: 16, fontWeight: "700" },
-  disabled: { opacity: 0.4 },
+  buttonSmall: { minHeight: 44, paddingHorizontal: 14 },
+  buttonText: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  buttonTextSmall: { fontSize: 14, fontWeight: "600" },
+  textButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 44,
+  },
+  textButtonText: { fontSize: 15, fontWeight: "600" },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconSquare: { width: 50, height: 50, borderRadius: 14 },
+  iconPhoto: { backgroundColor: "rgba(0,0,0,0.45)" },
+  bottomBar: {
+    borderTopWidth: 1,
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+  },
   chip: {
-    minHeight: 40,
-    borderRadius: 20,
+    minHeight: 44,
+    borderRadius: 22,
     borderWidth: 1,
     paddingHorizontal: 16,
     alignItems: "center",
@@ -926,13 +1278,6 @@ const styles = StyleSheet.create({
   fieldInput: { flex: 1, minWidth: 0, fontSize: 16, paddingVertical: 12 },
   fieldInputTall: { minHeight: 96, textAlignVertical: "top" },
   fieldHint: { fontSize: 13, lineHeight: 18, marginTop: 6 },
-  call: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   state: { alignItems: "center", paddingHorizontal: 32, paddingTop: 40 },
   stateIcon: {
     width: 56,

@@ -1,6 +1,8 @@
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../context/ThemeContext";
+import { tick } from "../utils/haptics";
+import { Press } from "./ui/Press";
 
 type BookingTimeGridProps = {
   times: string[];
@@ -9,6 +11,9 @@ type BookingTimeGridProps = {
   /** The time a visit has now. It is shown, but it is not a choice. */
   current?: string;
 };
+
+export const TIME_GAP = 10;
+export const TIME_HEIGHT = 46;
 
 const PARTS = [
   { name: "Morning", from: "00:00", until: "12:00" },
@@ -30,7 +35,8 @@ export function BookingTimeGrid({
     const isCurrent = time === current;
     return (
       <View key={time} style={styles.cell}>
-        <TouchableOpacity
+        <Press
+          scaleTo={0.94}
           style={[
             styles.chip,
             { backgroundColor: colors.card, borderColor: colors.border },
@@ -40,7 +46,10 @@ export function BookingTimeGrid({
               borderColor: colors.buttonBackground,
             },
           ]}
-          onPress={() => onSelect(time)}
+          onPress={() => {
+            if (!isSelected) tick();
+            onSelect(time);
+          }}
           disabled={isCurrent}
           accessibilityRole="button"
           accessibilityLabel={isCurrent ? `${time}, your time now` : time}
@@ -61,7 +70,7 @@ export function BookingTimeGrid({
           >
             {time}
           </Text>
-        </TouchableOpacity>
+        </Press>
       </View>
     );
   };
@@ -84,20 +93,18 @@ export function BookingTimeGrid({
   );
 }
 
-const GAP = 10;
-
 const styles = StyleSheet.create({
   parts: { gap: 16 },
   part: { fontSize: 13, marginHorizontal: 20, marginBottom: 8 },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    marginHorizontal: 20 - GAP / 2,
-    marginVertical: -GAP / 2,
+    marginHorizontal: 20 - TIME_GAP / 2,
+    marginVertical: -TIME_GAP / 2,
   },
-  cell: { width: "33.333%", padding: GAP / 2 },
+  cell: { width: "33.333%", padding: TIME_GAP / 2 },
   chip: {
-    minHeight: 46,
+    minHeight: TIME_HEIGHT,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",

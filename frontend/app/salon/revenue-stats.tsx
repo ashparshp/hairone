@@ -1,4 +1,5 @@
 import { useRouter } from "expo-router";
+import { Wallet } from "lucide-react-native";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   FlatList,
@@ -16,6 +17,7 @@ import {
   sumOpen,
 } from "../../components/owner/payments";
 import {
+  Button,
   Empty,
   Failed,
   Group,
@@ -162,9 +164,14 @@ function RevenueOverview({ onOpenPayments }: { onOpenPayments: () => void }) {
         <Group style={styles.failed}>
           <Row
             title="Open payments did not load"
-            subtitle="Tap to try again"
-            chevron={false}
-            onPress={fetchStats}
+            right={
+              <Button
+                label="Try again"
+                kind="plain"
+                size="small"
+                onPress={fetchStats}
+              />
+            }
           />
         </Group>
       ) : toGet > 0 || toPay > 0 ? (
@@ -241,6 +248,7 @@ function PaymentsList() {
         ListHeaderComponent={failed ? <Stale onRetry={fetchPayments} /> : null}
         ListEmptyComponent={
           <Empty
+            icon={Wallet}
             title="No payments yet"
             text="We bill completed visits after the week ends. The payments show here."
           />
@@ -251,7 +259,7 @@ function PaymentsList() {
             <ListItem index={index} count={payments.length}>
               <Row
                 title={isPayout(item) ? "You get" : "You pay"}
-                subtitle={`Visits ${formatPeriod(item)}`}
+                subtitle={formatPeriod(item)}
                 value={formatRupees(item.amount)}
                 valueNote={status.label}
                 valueNoteTone={status.tone}

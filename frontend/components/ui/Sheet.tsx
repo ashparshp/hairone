@@ -13,9 +13,22 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../context/ThemeContext";
-import { Button, webNoOutline } from "./Kit";
+import { EASE_OUT } from "../AnimatedViews";
+import { Button, once, webNoOutline } from "./Kit";
+
+const SHEET_OUT = 220;
+
+/** For what changes the page behind a sheet: first the sheet goes, then the page. */
+export const afterSheet = (action: () => void) => {
+  setTimeout(action, SHEET_OUT);
+};
 
 type BottomSheetProps = {
   visible: boolean;
@@ -24,7 +37,10 @@ type BottomSheetProps = {
   children: React.ReactNode;
 };
 
-/** The panel every pop-up of the app comes in. It stays above the keyboard. */
+/**
+ * The panel every pop-up of the app comes in, in the colour of a page, so
+ * fields and groups stand out on it. It stays above the keyboard.
+ */
 export function BottomSheet({
   visible,
   onClose,
@@ -33,6 +49,21 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const height = useSharedValue(640);
+  const shown = useSharedValue(0);
+
+  // The dark behind it fades with the Modal, while the panel itself moves.
+  useEffect(() => {
+    shown.value = withTiming(visible ? 1 : 0, {
+      duration: visible ? 320 : SHEET_OUT,
+      easing: EASE_OUT,
+    });
+  }, [visible, shown]);
+
+  const motion = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - shown.value) * height.value }],
+  }));
+
   return (
     <Modal
       visible={visible}
@@ -47,24 +78,29 @@ export function BottomSheet({
       >
         <Pressable
           style={[styles.scrim, webNoOutline]}
-          onPress={onClose}
+          // The second half of a double tap must not close it again.
+          onPress={once(onClose)}
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        <View
+        <Animated.View
+          onLayout={(e) => {
+            height.value = e.nativeEvent.layout.height;
+          }}
           style={[
             styles.sheet,
             {
-              backgroundColor: colors.card,
+              backgroundColor: colors.background,
               borderColor: colors.border,
               paddingBottom: Math.max(insets.bottom, 12) + 12,
             },
             style,
+            motion,
           ]}
           accessibilityViewIsModal
         >
           {children}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -112,7 +148,6 @@ type SheetProps = {
   error?: string;
   confirmLabel: string;
   cancelLabel?: string;
-  confirmKind?: React.ComponentProps<typeof Button>["kind"];
   busy?: boolean;
   disabled?: boolean;
   onConfirm: () => void;
@@ -128,7 +163,6 @@ export function Sheet({
   error,
   confirmLabel,
   cancelLabel = "Cancel",
-  confirmKind = "primary",
   busy,
   disabled,
   onConfirm,
@@ -168,14 +202,13 @@ export function Sheet({
       <View style={styles.actions}>
         <Button
           label={cancelLabel}
-          kind="plain"
+          kind="outline"
           onPress={close}
           disabled={busy}
           style={styles.action}
         />
         <Button
           label={confirmLabel}
-          kind={confirmKind}
           onPress={onConfirm}
           busy={busy}
           disabled={disabled}
@@ -220,5 +253,5 @@ const styles = StyleSheet.create({
     marginTop: 22,
     paddingHorizontal: 20,
   },
-  action: { flex: 1, paddingHorizontal: 12 },
+  action: { flex: 1, paddingHorizontal: 6 },
 });

@@ -6,9 +6,11 @@ import api from "../../services/api";
 import { getErrorMessage } from "../../utils/adminDisplay";
 import { parsePrice, parseWhole } from "../../utils/input";
 import { formatMoney } from "../../utils/money";
+import { formatDuration } from "../../utils/duration";
 import { Empty, Field, Group } from "../ui/Kit";
 import { EditRow } from "./FormRows";
 import { FormSheet } from "./FormSheet";
+import { useAvailability } from "./useAvailability";
 
 /**
  * The services of a shop as a list, and the sheet to add or change one.
@@ -21,17 +23,29 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [duration, setDuration] = useState("");
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const services: any[] = shop?.services || [];
   const path = `/shops/${shop?._id}/services`;
+  const { isOn, toggle } = useAvailability(path, onShop);
+
+  const amount = parsePrice(price);
+  const minutes = parseWhole(duration);
+  const problems = {
+    name: name.trim() ? undefined : "Enter a name",
+    price: Number.isNaN(amount) ? "Enter a price like 350" : undefined,
+    minutes: minutes > 0 ? undefined : "Enter whole minutes",
+  };
+  const shown = tried ? problems : undefined;
 
   const show = (item: any) => {
     setEditing(item);
     setName(item?.name || "");
     setPrice(item ? String(item.price) : "");
     setDuration(item ? String(item.duration) : "");
+    setTried(false);
     setError("");
     setOpen(true);
   };
@@ -42,20 +56,8 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
   };
 
   const save = async () => {
-    if (!name.trim() || !price || !duration) {
-      setError("Please fill all fields.");
-      return;
-    }
-    const amount = parsePrice(price);
-    if (Number.isNaN(amount)) {
-      setError("Enter a price like 350 or 349.50.");
-      return;
-    }
-    const minutes = parseWhole(duration);
-    if (!(minutes > 0)) {
-      setError("Enter the duration in whole minutes.");
-      return;
-    }
+    setTried(true);
+    if (problems.name || problems.price || problems.minutes) return;
 
     setBusy(true);
     setError("");
@@ -95,24 +97,15 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
     }
   };
 
-  const toggle = async (item: any, isAvailable: boolean) => {
-    try {
-      const res = await api.put(`${path}/${item._id}`, { isAvailable });
-      onShop(res.data);
-    } catch (e) {
-      showToast(getErrorMessage(e, "Failed to update status"), "error");
-    }
-  };
-
   const list = services.length ? (
     <Group>
       {services.map((item) => {
-        const on = item.isAvailable !== false;
+        const on = isOn(item);
         return (
           <EditRow
             key={item._id}
             title={item.name}
-            text={`${item.duration} min${on ? "" : ", not bookable"}`}
+            text={`${formatDuration(item.duration)}${on ? "" : ", not bookable"}`}
             value={formatMoney(item.price)}
             on={on}
             onToggle={(next) => toggle(item, next)}
@@ -126,7 +119,7 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
     <Empty
       icon={Scissors}
       title="No services yet"
-      text="Add what you offer, with a price and how long it takes. Customers can book it right away."
+      text="Add what you offer, with a price and how long it takes."
     />
   );
 
@@ -156,6 +149,7 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
         onChangeText={change(setName)}
         placeholder="Haircut and wash"
         maxLength={120}
+        error={shown?.name}
       />
       <View style={styles.pair}>
         <Field
@@ -165,6 +159,7 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
           onChangeText={change(setPrice)}
           placeholder="350"
           keyboardType="decimal-pad"
+          error={shown?.price}
         />
         <Field
           containerStyle={styles.half}
@@ -173,6 +168,7 @@ export function useServices(shop: any, onShop: (shop: any) => void) {
           onChangeText={change(setDuration)}
           placeholder="30"
           keyboardType="number-pad"
+          error={shown?.minutes}
         />
       </View>
     </FormSheet>

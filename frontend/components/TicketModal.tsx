@@ -1,13 +1,5 @@
 import React, { useState } from "react";
-import {
-  Modal,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Modal, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Share2, X } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
@@ -21,6 +13,7 @@ import {
   getShop,
 } from "../utils/bookingDisplay";
 import { TicketQr } from "./BookingTicket";
+import { Button, IconButton } from "./ui/Kit";
 
 type TicketModalProps = {
   booking: BookingLike | null;
@@ -39,8 +32,7 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
 
   if (!booking) return null;
 
-  const backdrop =
-    theme === "dark" ? colors.background : colors.surfaceStrong;
+  const backdrop = theme === "dark" ? colors.background : colors.surfaceStrong;
   const shop = getShop(booking);
   const barberName = getBarberName(booking);
   const pin = (booking.bookingKey || "").toString().trim();
@@ -68,14 +60,12 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
           { backgroundColor: backdrop, paddingTop: insets.top },
         ]}
       >
-        <TouchableOpacity
-          style={styles.close}
+        <IconButton
+          icon={X}
+          label="Close ticket"
           onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close ticket"
-        >
-          <X size={24} color={colors.text} />
-        </TouchableOpacity>
+          style={styles.close}
+        />
 
         <ScrollView
           contentContainerStyle={[
@@ -134,16 +124,13 @@ export function TicketModal({ booking, visible, onClose }: TicketModalProps) {
           </View>
 
           {!!pin && (
-            <TouchableOpacity
-              style={styles.share}
+            <Button
+              kind="outline"
+              label="Share PIN"
+              icon={Share2}
               onPress={sharePin}
-              accessibilityRole="button"
-            >
-              <Share2 size={18} color={colors.text} />
-              <Text style={[styles.shareText, { color: colors.text }]}>
-                Share PIN
-              </Text>
-            </TouchableOpacity>
+              style={styles.share}
+            />
           )}
           {shareFailed && (
             <Text style={[styles.shareError, { color: colors.statusDanger }]}>
@@ -161,15 +148,7 @@ const INK_MUTED = "#63636b";
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  close: {
-    width: 48,
-    height: 48,
-    marginTop: 8,
-    marginRight: 12,
-    alignSelf: "flex-end",
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  close: { alignSelf: "flex-end", marginTop: 8, marginRight: 12 },
   scroll: {
     flexGrow: 1,
     justifyContent: "center",
@@ -222,14 +201,6 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
     fontVariant: ["tabular-nums"],
   },
-  share: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 20,
-    marginTop: 12,
-  },
-  shareText: { fontSize: 16, fontWeight: "600" },
-  shareError: { fontSize: 14, textAlign: "center" },
+  share: { marginTop: 20 },
+  shareError: { fontSize: 14, textAlign: "center", marginTop: 12 },
 });

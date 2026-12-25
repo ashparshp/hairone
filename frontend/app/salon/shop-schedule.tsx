@@ -1,10 +1,8 @@
-import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { Plus } from "lucide-react-native";
+import { CalendarDays, Plus } from "lucide-react-native";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
-  Platform,
   RefreshControl,
   SectionList,
   StyleSheet,
@@ -16,21 +14,25 @@ import { AddSlotSheet } from "../../components/owner/AddSlotSheet";
 import { VisitRow } from "../../components/owner/VisitRow";
 import { VisitSheet, type VisitStep } from "../../components/owner/VisitSheet";
 import {
+  canCheckIn,
   formatVisitDay,
   isBlock,
   isWalkIn,
   type Visit,
 } from "../../components/owner/visits";
+import { MonthPicker } from "../../components/shop/MonthPicker";
 import {
   Empty,
   Failed,
   Header,
   ListItem,
   ListSkeleton,
+  PRESSED,
   Screen,
   Section,
   Segments,
   Stale,
+  TextButton,
 } from "../../components/ui/Kit";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationsContext";
@@ -39,12 +41,8 @@ import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
 import { formatRupees, plural } from "../../utils/adminDisplay";
 import { formatBookingDay, isActiveBooking } from "../../utils/bookingDisplay";
-import {
-  formatLocalDate,
-  getIndiaDay,
-  indiaMoment,
-  parseDay,
-} from "../../utils/date";
+import { getIndiaDay, indiaMoment } from "../../utils/date";
+import { done } from "../../utils/haptics";
 import { getMyShopId } from "../../utils/shop";
 import { useNow } from "../../utils/useNow";
 
@@ -79,8 +77,6 @@ const DONE_TEXT: Record<string, string> = {
   completed: "Visit completed",
   "no-show": "Marked as no-show",
 };
-
-const getToday = () => parseDay(getIndiaDay()) || new Date();
 
 type DaySection = { key: string; title: string; count: string; data: Visit[] };
 
@@ -125,8 +121,13 @@ const groupVisits = (
     ].filter((section) => section.data.length);
   }
   const days = new Map<string, Visit[]>();
+  const today = getIndiaDay();
   for (const visit of visits) {
     if (filter === "upcoming" && isOver(visit, now)) continue;
+    // A past day keeps its unfinished visits, so they are not forgotten.
+    if (filter === "history" && visit.date === today && !isOver(visit, now)) {
+      continue;
+    }
     const day = visit.date || "";
     days.set(day, [...(days.get(day) || []), visit]);
   }
@@ -140,7 +141,7 @@ const groupVisits = (
 export default function ShopScheduleScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const { showToast } = useToast();
   const { news } = useNotifications();
   const { filter, add } = useLocalSearchParams<{
@@ -161,16 +162,18 @@ export default function ShopScheduleScreen() {
   const [activeFilter, setActiveFilter] = useState<Filter>(
     filter === "upcoming" ? "upcoming" : "today",
   );
-  const [startDate, setStartDate] = useState(getToday);
-  const [endDate, setEndDate] = useState(getToday);
+  const [startDate, setStartDate] = useState(() => getIndiaDay());
+  const [endDate, setEndDate] = useState(() => getIndiaDay());
   const [picking, setPicking] = useState<"start" | "end" | null>(null);
 
   const [adding, setAdding] = useState(add === "1");
 
   // The visit stays set while the sheet fades out.
-  const [sheet, setSheet] = useState<{ visit: Visit; step: VisitStep } | null>(
-    null,
-  );
+  const [sheet, setSheet] = useState<{
+    visit: Visit;
+    step: VisitStep;
+    fromDetails: boolean;
+  } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pin, setPin] = useState("");
   const [sheetError, setSheetError] = useState("");
@@ -200,8 +203,8 @@ export default function ShopScheduleScreen() {
         params.append("startDate", getIndiaDay(-30));
         params.append("endDate", today);
       } else {
-        params.append("startDate", formatLocalDate(startDate));
-        params.append("endDate", formatLocalDate(endDate));
+        params.append("startDate", startDate);
+        params.append("endDate", endDate);
       }
 
       const res = await api.get(`/bookings/shop/${shopId}?${params.toString()}`);
@@ -274,21 +277,20 @@ export default function ShopScheduleScreen() {
     setPicking(null);
   };
 
-  const chooseDates = (start: Date, end: Date) => {
-    if (
-      formatLocalDate(start) === formatLocalDate(startDate) &&
-      formatLocalDate(end) === formatLocalDate(endDate)
-    ) {
-      return;
-    }
+  /** The other side moves along when From would end up after To. */
+  const chooseDate = (day: string) => {
+    const start = picking === "start" || day < startDate ? day : startDate;
+    const end = picking === "end" || day > endDate ? day : endDate;
+    setPicking(null);
+    if (start === startDate && end === endDate) return;
     startOver();
     setStartDate(start);
     setEndDate(end);
   };
 
-  const openSheet = (visit: Visit, step: VisitStep) => {
+  const openSheet = (visit: Visit, step: VisitStep, fromDetails = false) => {
     sheetFor.current = visit._id;
-    setSheet({ visit, step });
+    setSheet({ visit, step, fromDetails });
     setPin("");
     setSheetError("");
     setSheetOpen(true);
@@ -311,6 +313,7 @@ export default function ShopScheduleScreen() {
       }
       const res = await api.patch(`/bookings/${visit._id}/status`, payload);
       reload.current();
+      if (status === "checked-in") done();
       if (sheetFor.current === visit._id) closeSheet();
       const credit = Number(res.data?.walletCreditIssued) || 0;
       showToast(
@@ -326,7 +329,10 @@ export default function ShopScheduleScreen() {
         "success",
       );
     } catch (e: any) {
-      const message = e.response?.data?.message || "This was not saved. Try again.";
+      const answer = e.response?.data?.message || "This was not saved. Try again.";
+      const message = /^Invalid PIN\.?$/.test(answer)
+        ? "This PIN is not right. Check the ticket."
+        : answer;
       // A toast would be hidden behind the sheet.
       if (sheetFor.current === visit._id) setSheetError(message);
       else showToast(message, "error");
@@ -337,10 +343,10 @@ export default function ShopScheduleScreen() {
     }
   };
 
-  const checkIn = (visit: Visit) => {
+  const checkIn = (visit: Visit, fromDetails = false) => {
     // Only app bookings come with a PIN.
     if (isWalkIn(visit)) move(visit, "checked-in");
-    else openSheet(visit, "pin");
+    else openSheet(visit, "pin", fromDetails);
   };
 
   const submitPin = (visit: Visit) => {
@@ -355,13 +361,12 @@ export default function ShopScheduleScreen() {
     () => groupVisits(bookings, activeFilter, now),
     [bookings, activeFilter, now],
   );
-  const today = getIndiaDay();
   // Elsewhere the actions are one tap away, behind the visit.
   const hasActions = (visit: Visit) =>
     activeFilter !== "history" &&
     (visit.status === "pending" ||
       visit.status === "checked-in" ||
-      (visit.status === "upcoming" && (visit.date || "") <= today));
+      canCheckIn(visit, now));
   const firstToDo = sections.flatMap((section) => section.data).find(hasActions);
   // The list may have a newer version of the visit in the sheet.
   const shown = sheet
@@ -374,15 +379,13 @@ export default function ShopScheduleScreen() {
         title="Schedule"
         onBack={() => router.back()}
         right={
-          <TouchableOpacity
+          <TextButton
+            icon={Plus}
+            label="Add"
+            accessibilityLabel="Add walk-in or block time"
             onPress={() => setAdding(true)}
             style={styles.add}
-            accessibilityRole="button"
-            accessibilityLabel="Add walk-in or block time"
-          >
-            <Plus size={20} color={colors.text} />
-            <Text style={[styles.addText, { color: colors.text }]}>Add</Text>
-          </TouchableOpacity>
+          />
         }
       />
 
@@ -401,15 +404,15 @@ export default function ShopScheduleScreen() {
                   borderColor: picking === side ? colors.text : colors.border,
                 },
               ]}
+              activeOpacity={PRESSED}
               accessibilityRole="button"
+              accessibilityState={{ expanded: picking === side }}
             >
               <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
                 {side === "start" ? "From" : "To"}
               </Text>
               <Text style={[styles.dateText, { color: colors.text }]}>
-                {formatBookingDay(
-                  formatLocalDate(side === "start" ? startDate : endDate),
-                )}
+                {formatBookingDay(side === "start" ? startDate : endDate)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -418,21 +421,11 @@ export default function ShopScheduleScreen() {
 
       {picking ? (
         <View style={styles.picker}>
-          <DateTimePicker
+          <MonthPicker
             key={picking}
             value={picking === "start" ? startDate : endDate}
-            mode="date"
-            display="default"
-            themeVariant={theme}
-            onChange={(event, picked) => {
-              if (Platform.OS !== "ios") setPicking(null);
-              if (!picked) return;
-              if (picking === "start") {
-                chooseDates(picked, picked > endDate ? picked : endDate);
-              } else {
-                chooseDates(picked < startDate ? picked : startDate, picked);
-              }
-            }}
+            onChange={chooseDate}
+            allowPast
           />
         </View>
       ) : null}
@@ -483,6 +476,7 @@ export default function ShopScheduleScreen() {
           }
           ListEmptyComponent={
             <Empty
+              icon={CalendarDays}
               {...EMPTY[activeFilter]}
               action={
                 activeFilter === "today" || activeFilter === "upcoming"
@@ -515,13 +509,19 @@ export default function ShopScheduleScreen() {
         pin={pin}
         error={sheetError}
         busy={Boolean(shown && busyId === shown._id)}
+        now={now}
         onPin={(text) => {
           setPin(text);
           setSheetError("");
         }}
-        onStep={(step) => shown && openSheet(shown, step)}
+        onStep={(step) => shown && openSheet(shown, step, true)}
+        onBack={
+          shown && sheet?.fromDetails
+            ? () => openSheet(shown, "details")
+            : undefined
+        }
         onAccept={() => shown && move(shown, "upcoming")}
-        onCheckIn={() => shown && checkIn(shown)}
+        onCheckIn={() => shown && checkIn(shown, true)}
         onSubmitPin={() => shown && submitPin(shown)}
         onMove={(status) => shown && move(shown, status)}
         onClose={closeSheet}
@@ -547,14 +547,7 @@ export default function ShopScheduleScreen() {
 }
 
 const styles = StyleSheet.create({
-  add: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingLeft: 12,
-  },
-  addText: { fontSize: 15, fontWeight: "600" },
+  add: { paddingLeft: 12 },
   dates: { flexDirection: "row", gap: 10, paddingHorizontal: 20, marginBottom: 12 },
   date: {
     flex: 1,

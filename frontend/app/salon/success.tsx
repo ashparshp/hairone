@@ -4,16 +4,16 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { CalendarPlus, CheckCircle, Clock, MapPin } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FadeInView } from "../../components/AnimatedViews";
+import { FadeInView, PopIn } from "../../components/AnimatedViews";
 import { BookingActionRow } from "../../components/BookingActionRow";
 import { BookingTicket } from "../../components/BookingTicket";
 import { CustomerNotificationCard } from "../../components/notifications/NotificationCards";
+import { BottomBar, Button, TextButton } from "../../components/ui/Kit";
 import { useAuth } from "../../context/AuthContext";
 import { useBooking } from "../../context/BookingContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -62,8 +62,7 @@ export default function BookingSuccessScreen() {
 
         let found =
           (myBookings || []).find(
-            (item: any) =>
-              item?._id === bookingId || item?.id === bookingId,
+            (item: any) => item?._id === bookingId || item?.id === bookingId,
           ) || null;
 
         if (!found && user?._id) {
@@ -71,8 +70,7 @@ export default function BookingSuccessScreen() {
           const list = res.data || [];
           found =
             list.find(
-              (item: any) =>
-                item?._id === bookingId || item?.id === bookingId,
+              (item: any) => item?._id === bookingId || item?.id === bookingId,
             ) || null;
         }
 
@@ -81,8 +79,7 @@ export default function BookingSuccessScreen() {
         if (mounted) {
           const fallback =
             (myBookings || []).find(
-              (item: any) =>
-                item?._id === bookingId || item?.id === bookingId,
+              (item: any) => item?._id === bookingId || item?.id === bookingId,
             ) || null;
           setBooking(fallback);
         }
@@ -181,11 +178,13 @@ export default function BookingSuccessScreen() {
         ) : (
           <FadeInView>
             <View style={styles.statusRow}>
-              {isPending ? (
-                <Clock size={20} color={colors.statusWarning} />
-              ) : (
-                <CheckCircle size={20} color={colors.statusSuccess} />
-              )}
+              <PopIn delay={180}>
+                {isPending ? (
+                  <Clock size={20} color={colors.statusWarning} />
+                ) : (
+                  <CheckCircle size={20} color={colors.statusSuccess} />
+                )}
+              </PopIn>
               <Text
                 style={[
                   styles.status,
@@ -210,117 +209,95 @@ export default function BookingSuccessScreen() {
               {barberName ? ` with ${barberName}` : ""}
             </Text>
 
-            <View style={[styles.card, styles.shopCard, card]}>
-              <View style={styles.cardBody}>
-                <Text style={[styles.shopName, { color: colors.text }]}>
-                  {shop.name || "Your salon"}
-                </Text>
-                {!!shop.address && (
-                  <Text style={[styles.body, { color: colors.textMuted }]}>
-                    {shop.address}
+            <FadeInView delay={90}>
+              <View style={[styles.card, styles.shopCard, card]}>
+                <View style={styles.cardBody}>
+                  <Text style={[styles.shopName, { color: colors.text }]}>
+                    {shop.name || "Your salon"}
                   </Text>
-                )}
-              </View>
-              <BookingActionRow
-                actions={[
-                  {
-                    label: "Directions",
-                    icon: MapPin,
-                    onPress: () => run(openDirections, "Could not open maps"),
-                  },
-                  {
-                    label: "Add to calendar",
-                    icon: CalendarPlus,
-                    onPress: () =>
-                      run(addToCalendar, "Could not open the calendar"),
-                  },
-                ]}
-              />
-            </View>
-
-            <Text style={[styles.section, { color: colors.text }]}>
-              {isPending ? "What happens next" : "When you arrive"}
-            </Text>
-            <View style={[styles.card, styles.cardBody, card]}>
-              {isPending ? (
-                <>
-                  <Text style={[styles.next, { color: colors.text }]}>
-                    The salon still has to accept this time. Check Bookings for
-                    the answer before you travel.
-                  </Text>
-                  {!!booking.bookingKey && (
-                    <Text style={[styles.pinNote, { color: colors.textMuted }]}>
-                      Your PIN will be {booking.bookingKey}
+                  {!!shop.address && (
+                    <Text style={[styles.body, { color: colors.textMuted }]}>
+                      {shop.address}
                     </Text>
                   )}
-                </>
-              ) : (
-                <BookingTicket
-                  bookingId={booking._id || booking.id || bookingId}
-                  bookingKey={booking.bookingKey}
-                />
-              )}
-            </View>
-
-            <CustomerNotificationCard pending={isPending} />
-
-            <Text style={[styles.section, { color: colors.text }]}>
-              Booking details
-            </Text>
-            <View style={[styles.card, styles.details, card]}>
-              {details.map(([label, value], index) => (
-                <View
-                  key={label}
-                  style={[
-                    styles.detailRow,
-                    index > 0 && {
-                      borderTopWidth: 1,
-                      borderTopColor: colors.border,
+                </View>
+                <BookingActionRow
+                  actions={[
+                    {
+                      label: "Directions",
+                      icon: MapPin,
+                      onPress: () => run(openDirections, "Could not open maps"),
+                    },
+                    {
+                      label: "Calendar",
+                      accessibilityLabel: "Add to calendar",
+                      icon: CalendarPlus,
+                      onPress: () =>
+                        run(addToCalendar, "Could not open the calendar"),
                     },
                   ]}
-                >
-                  <Text style={[styles.body, { color: colors.textMuted }]}>
-                    {label}
-                  </Text>
-                  <Text style={[styles.detailValue, { color: colors.text }]}>
-                    {value}
-                  </Text>
-                </View>
-              ))}
-            </View>
+                />
+              </View>
+
+              <Text style={[styles.section, { color: colors.text }]}>
+                {isPending ? "What happens next" : "When you arrive"}
+              </Text>
+              <View style={[styles.card, styles.cardBody, card]}>
+                {isPending ? (
+                  <>
+                    <Text style={[styles.next, { color: colors.text }]}>
+                      The salon still has to accept this time. Check Bookings for
+                      the answer before you travel.
+                    </Text>
+                    {!!booking.bookingKey && (
+                      <Text style={[styles.pinNote, { color: colors.textMuted }]}>
+                        Your PIN will be {booking.bookingKey}
+                      </Text>
+                    )}
+                  </>
+                ) : (
+                  <BookingTicket
+                    bookingId={booking._id || booking.id || bookingId}
+                    bookingKey={booking.bookingKey}
+                  />
+                )}
+              </View>
+
+              <CustomerNotificationCard pending={isPending} />
+
+              <Text style={[styles.section, { color: colors.text }]}>
+                Booking details
+              </Text>
+              <View style={[styles.card, styles.details, card]}>
+                {details.map(([label, value], index) => (
+                  <View
+                    key={label}
+                    style={[
+                      styles.detailRow,
+                      index > 0 && {
+                        borderTopWidth: 1,
+                        borderTopColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.body, { color: colors.textMuted }]}>
+                      {label}
+                    </Text>
+                    <Text style={[styles.detailValue, { color: colors.text }]}>
+                      {value}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </FadeInView>
           </FadeInView>
         )}
       </ScrollView>
 
-      <View
-        style={[
-          styles.footer,
-          {
-            backgroundColor: colors.card,
-            borderTopColor: colors.border,
-            paddingBottom: Math.max(insets.bottom, Spacing.sm),
-          },
-        ]}
-      >
-        <TouchableOpacity
-          style={[styles.primaryBtn, { backgroundColor: colors.buttonBackground }]}
-          onPress={goBookings}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.primaryBtnText, { color: colors.buttonText }]}>
-            View in Bookings
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.secondaryBtn}
-          onPress={goHome}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.secondaryBtnText, { color: colors.text }]}>
-            Back to home
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <BottomBar>
+        <Button label="View in Bookings" onPress={goBookings} />
+        <TextButton label="Back to home" onPress={goHome} />
+      </BottomBar>
     </View>
   );
 }
@@ -367,22 +344,4 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     textAlign: "right",
   },
-  footer: {
-    borderTopWidth: 1,
-    paddingTop: 14,
-    paddingHorizontal: Spacing.xl,
-  },
-  primaryBtn: {
-    minHeight: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  primaryBtnText: { fontWeight: "700", fontSize: 16 },
-  secondaryBtn: {
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  secondaryBtnText: { fontWeight: "600", fontSize: 14 },
 });

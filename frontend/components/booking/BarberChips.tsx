@@ -16,7 +16,7 @@ export function BarberChips({ options, selected, onSelect }: BarberChipsProps) {
           label={name}
           active={id === selected}
           onPress={() => onSelect(id)}
-          style={{ minHeight: 44, borderRadius: 22, maxWidth: 240 }}
+          style={{ maxWidth: 240 }}
         />
       ))}
     </ChipRow>

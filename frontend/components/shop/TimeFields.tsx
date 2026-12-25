@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Field } from "../ui/Kit";
-import { readTime, typeTime } from "./time";
+import { readTime, TIME_HELP, typeTime } from "./time";
 
 type TimeFieldsProps = {
   labels: [string, string];
@@ -11,6 +11,7 @@ type TimeFieldsProps = {
   onEnd: (time: string) => void;
   /** Shown in an empty field. */
   hints?: [string, string];
+  errors?: [string | undefined, string | undefined];
 };
 
 /** A start and an end next to each other. */
@@ -21,6 +22,7 @@ export function TimeFields({
   onStart,
   onEnd,
   hints = ["10:00", "20:00"],
+  errors,
 }: TimeFieldsProps) {
   const field = (
     index: 0 | 1,
@@ -37,9 +39,8 @@ export function TimeFields({
       keyboardType="number-pad"
       selectTextOnFocus
       error={
-        value.length > 3 && readTime(value) === null
-          ? "This is not a time"
-          : undefined
+        errors?.[index] ||
+        (value.length > 3 && readTime(value) === null ? TIME_HELP : undefined)
       }
     />
   );

@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import Constants from "expo-constants";
 import {
   Bell,
@@ -15,31 +15,40 @@ import {
   LogOut,
   Moon,
   Store,
+  Trash2,
   Wallet,
 } from "lucide-react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationsContext";
 import { useTheme } from "../../context/ThemeContext";
-import { SwitchRow } from "../../components/notifications/SwitchRow";
 import { DeleteAccountSheet } from "../../components/profile/DeleteAccountSheet";
 import { EditProfileSheet } from "../../components/profile/EditProfileSheet";
 import { PartnerSheet } from "../../components/profile/PartnerSheet";
 import { PartnerStatus } from "../../components/profile/PartnerStatus";
-import { Sheet } from "../../components/ui/Sheet";
+import { afterSheet, Sheet } from "../../components/ui/Sheet";
 import {
+  Button,
   Group,
   Header,
+  IconTile,
+  type KitIcon,
+  once,
   Row,
   Screen,
   Section,
+  SwitchRow,
   TAB_BAR_SPACE,
 } from "../../components/ui/Kit";
+import { Press } from "../../components/ui/Press";
 import { UserAvatar } from "../../components/UserAvatar";
 import { formatMoney } from "../../utils/money";
+import { formatPhone } from "../../utils/phone";
 
 type Open = "edit" | "apply" | "logout" | "delete" | null;
 
 export default function ProfileScreen() {
+  const list = useRef<ScrollView>(null);
+  useScrollToTop(list);
   const { user, logout, refreshUser } = useAuth();
   const router = useRouter();
   const { colors, theme, toggleTheme } = useTheme();
@@ -63,66 +72,69 @@ export default function ProfileScreen() {
     <Screen>
       <Header title="Profile" />
       <ScrollView
+        ref={list}
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        <Group>
-          <TouchableOpacity
-            style={styles.person}
-            onPress={() => setOpen("edit")}
-            activeOpacity={0.6}
-            accessibilityRole="button"
-            accessibilityLabel="Edit profile"
-          >
-            <UserAvatar uri={user?.avatar} name={user?.name} size={60} />
-            <View style={styles.personText}>
-              <Text
-                style={[styles.name, { color: colors.text }]}
-                numberOfLines={2}
-              >
-                {user?.name || "Add your name"}
-              </Text>
-              {[user?.phone, user?.email].filter(Boolean).map((line) => (
+        <View style={styles.person}>
+          <UserAvatar uri={user?.avatar} name={user?.name} size={68} />
+          <View style={styles.personText}>
+            <Text
+              style={[styles.name, { color: colors.text }]}
+              numberOfLines={2}
+            >
+              {user?.name || "Add your name"}
+            </Text>
+            {[formatPhone(user?.phone), user?.email]
+              .filter(Boolean)
+              .map((line) => (
                 <Text
                   key={line}
-                  style={[styles.line, { color: colors.textMuted }]}
+                  style={[styles.contact, { color: colors.textMuted }]}
                   numberOfLines={1}
                 >
                   {line}
                 </Text>
               ))}
-            </View>
-            <Text style={[styles.edit, { color: colors.text }]}>Edit</Text>
-          </TouchableOpacity>
-        </Group>
+          </View>
+          <Button
+            kind="outline"
+            size="small"
+            label="Edit"
+            onPress={() => setOpen("edit")}
+          />
+        </View>
+
+        {isCustomer ? (
+          <View style={styles.tiles}>
+            <Tile
+              icon={Wallet}
+              label="Account credit"
+              value={formatMoney(user?.walletBalance || 0)}
+              onPress={() => router.push("/wallet" as any)}
+            />
+            <Tile
+              icon={Heart}
+              label={saved === 1 ? "Saved salon" : "Saved salons"}
+              value={String(saved)}
+              onPress={() => router.navigate("/(tabs)/favorites" as any)}
+            />
+          </View>
+        ) : null}
 
         <PartnerStatus onCorrect={() => setOpen("apply")} />
 
-        <Section title="Account" />
+        <Section title="Settings" />
         <Group>
-          {isCustomer ? (
-            <Row
-              icon={Wallet}
-              title="Account credit"
-              right={<Quiet>{formatMoney(user?.walletBalance || 0)}</Quiet>}
-              onPress={() => router.push("/wallet" as any)}
-            />
-          ) : null}
-          {isCustomer ? (
-            <Row
-              icon={Heart}
-              title="Saved salons"
-              right={<Quiet>{String(saved)}</Quiet>}
-              onPress={() => router.navigate("/(tabs)/favorites" as any)}
-            />
-          ) : null}
           {features?.notifications && user?.role !== "admin" ? (
             <Row
               icon={Bell}
               title="Notifications"
               right={
                 permission && permission !== "unavailable" ? (
-                  <Quiet>{permission === "on" ? "On" : "Off"}</Quiet>
+                  <Text style={[styles.quiet, { color: colors.textMuted }]}>
+                    {permission === "on" ? "On" : "Off"}
+                  </Text>
                 ) : undefined
               }
               onPress={() => router.push("/notifications" as any)}
@@ -133,12 +145,12 @@ export default function ProfileScreen() {
             title="Dark mode"
             value={theme === "dark"}
             onChange={toggleTheme}
-            style={styles.row}
           />
-        </Group>
-
-        <Section title="More" />
-        <Group>
+          <Row
+            icon={HelpCircle}
+            title="Help and support"
+            onPress={() => router.push("/support")}
+          />
           {isCustomer && user?.applicationStatus === "none" ? (
             <Row
               icon={Store}
@@ -147,28 +159,24 @@ export default function ProfileScreen() {
               onPress={() => setOpen("apply")}
             />
           ) : null}
-          <Row
-            icon={HelpCircle}
-            title="Help and support"
-            onPress={() => router.push("/support")}
-          />
-          <Row
-            icon={LogOut}
-            title="Log out"
-            onPress={() => setOpen("logout")}
-            chevron={false}
-          />
         </Group>
 
-        <TouchableOpacity
-          style={styles.delete}
-          onPress={() => setOpen("delete")}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.deleteText, { color: colors.statusDanger }]}>
-            Delete account
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.leave}>
+          <Button
+            kind="outline"
+            icon={LogOut}
+            label="Log out"
+            onPress={() => setOpen("logout")}
+            style={styles.leaveButton}
+          />
+          <Button
+            kind="outline"
+            icon={Trash2}
+            label="Delete account"
+            onPress={() => setOpen("delete")}
+            style={styles.leaveButton}
+          />
+        </View>
         <Text style={[styles.version, { color: colors.textMuted }]}>
           Version {Constants.expoConfig?.version ?? "–"}
         </Text>
@@ -184,7 +192,7 @@ export default function ProfileScreen() {
         confirmLabel="Log out"
         onConfirm={() => {
           close();
-          logout();
+          afterSheet(logout);
         }}
         onClose={close}
       />
@@ -192,10 +200,40 @@ export default function ProfileScreen() {
   );
 }
 
-function Quiet({ children }: { children: string }) {
+function Tile({
+  icon,
+  label,
+  value,
+  onPress,
+}: {
+  icon: KitIcon;
+  label: string;
+  value: string;
+  onPress: () => void;
+}) {
   const { colors } = useTheme();
   return (
-    <Text style={[styles.quiet, { color: colors.textMuted }]}>{children}</Text>
+    <Press
+      onPress={once(onPress)}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}`}
+      style={[
+        styles.tile,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
+    >
+      <IconTile icon={icon} />
+      <Text
+        style={[styles.tileValue, { color: colors.text }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
+        {value}
+      </Text>
+      <Text style={[styles.tileLabel, { color: colors.textMuted }]}>
+        {label}
+      </Text>
+    </Press>
   );
 }
 
@@ -205,26 +243,43 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    padding: 16,
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 20,
   },
   personText: { flex: 1 },
   name: {
-    fontSize: 18,
-    lineHeight: 23,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: "700",
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
   },
-  line: { fontSize: 14, lineHeight: 20, marginTop: 1 },
-  edit: { fontSize: 15, fontWeight: "600" },
-  row: { paddingHorizontal: 16 },
-  quiet: { fontSize: 15, fontVariant: ["tabular-nums"] },
-  delete: {
-    alignSelf: "center",
-    minHeight: 44,
-    justifyContent: "center",
+  contact: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 1,
+    fontVariant: ["tabular-nums"],
+  },
+  tiles: { flexDirection: "row", gap: 12, paddingHorizontal: 20 },
+  tile: { flex: 1, borderRadius: 18, borderWidth: 1, padding: 16 },
+  tileValue: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+    marginTop: 14,
+    fontVariant: ["tabular-nums"],
+  },
+  tileLabel: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  quiet: { fontSize: 15 },
+  // One above the other where the phone is too narrow for both labels.
+  leave: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
     paddingHorizontal: 20,
-    marginTop: 16,
+    marginTop: 24,
   },
-  deleteText: { fontSize: 15, fontWeight: "600" },
-  version: { fontSize: 13, textAlign: "center", marginTop: 2 },
+  leaveButton: { flexGrow: 1, flexBasis: 150, paddingHorizontal: 6 },
+  version: { fontSize: 13, textAlign: "center", marginTop: 16 },
 });

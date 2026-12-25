@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -6,8 +6,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { ChevronRight } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { AppSwitch, Row, webNoOutline } from "../ui/Kit";
+import { parseWhole } from "../../utils/input";
+import { AppSwitch, once, Row, webNoOutline } from "../ui/Kit";
 
 type NumberRowProps = {
   title: string;
@@ -27,6 +29,8 @@ export function NumberRow({
   placeholder,
 }: NumberRowProps) {
   const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
+  const wrong = Boolean(value.trim()) && Number.isNaN(parseWhole(value));
   return (
     <Row
       title={title}
@@ -37,7 +41,11 @@ export function NumberRow({
             styles.number,
             {
               backgroundColor: colors.background,
-              borderColor: colors.borderSoft,
+              borderColor: wrong
+                ? colors.statusDanger
+                : focused
+                  ? colors.text
+                  : colors.borderSoft,
             },
           ]}
         >
@@ -45,6 +53,8 @@ export function NumberRow({
             style={[styles.numberInput, webNoOutline, { color: colors.text }]}
             value={value}
             onChangeText={onChange}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             placeholder={placeholder}
             placeholderTextColor={colors.textMuted}
             keyboardType="number-pad"
@@ -55,23 +65,6 @@ export function NumberRow({
           <Text style={[styles.unit, { color: colors.textMuted }]}>{unit}</Text>
         </View>
       }
-    />
-  );
-}
-
-type SwitchRowProps = {
-  title: string;
-  text?: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
-};
-
-export function SwitchRow({ title, text, value, onChange }: SwitchRowProps) {
-  return (
-    <Row
-      title={title}
-      subtitle={text}
-      right={<AppSwitch value={value} onChange={onChange} label={title} />}
     />
   );
 }
@@ -104,7 +97,7 @@ export function EditRow({
     <View style={styles.edit}>
       <TouchableOpacity
         style={styles.editMain}
-        onPress={onEdit}
+        onPress={once(onEdit)}
         disabled={!onEdit}
         activeOpacity={0.6}
         accessibilityRole="button"
@@ -144,6 +137,7 @@ export function EditRow({
             ) : null}
           </View>
         ) : null}
+        {onEdit ? <ChevronRight size={18} color={colors.iconInactive} /> : null}
       </TouchableOpacity>
       <AppSwitch value={on} onChange={onToggle} label={switchLabel} />
     </View>

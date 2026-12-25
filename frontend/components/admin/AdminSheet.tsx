@@ -7,7 +7,6 @@ type AdminSheetProps = {
   title: string;
   text?: string;
   confirmLabel: string;
-  danger?: boolean;
   busy?: boolean;
   disabled?: boolean;
   error?: string;
@@ -24,13 +23,9 @@ type AdminSheetProps = {
 };
 
 /** Asks before anything a shop or customer will notice. */
-export function AdminSheet({ danger, busy, input, ...sheet }: AdminSheetProps) {
+export function AdminSheet({ busy, input, ...sheet }: AdminSheetProps) {
   return (
-    <Sheet
-      {...sheet}
-      busy={busy}
-      confirmKind={danger ? "dangerOutline" : "primary"}
-    >
+    <Sheet {...sheet} busy={busy}>
       {input ? (
         <Field
           label={input.label}

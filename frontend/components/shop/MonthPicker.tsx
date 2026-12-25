@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { formatBookingDay } from "../../utils/bookingDisplay";
 import { getIndiaDay } from "../../utils/date";
+import { PRESSED } from "../ui/Kit";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
@@ -35,15 +36,22 @@ type MonthPickerProps = {
   value: string;
   onChange: (day: string) => void;
   /** Days that have an entry already. */
-  taken: string[];
+  taken?: string[];
+  /** Also days before today can be chosen. */
+  allowPast?: boolean;
 };
 
-/** Choose one day from today on. */
-export function MonthPicker({ value, onChange, taken }: MonthPickerProps) {
+/** Choose one day, from today on unless the past is allowed. */
+export function MonthPicker({
+  value,
+  onChange,
+  taken = [],
+  allowPast = false,
+}: MonthPickerProps) {
   const { colors } = useTheme();
   const today = getIndiaDay();
   const [month, setMonth] = useState(monthOf(value || today));
-  const atStart = month <= monthOf(today);
+  const atStart = !allowPast && month <= monthOf(today);
   const label = firstOf(month).toLocaleDateString("en-GB", {
     month: "long",
     year: "numeric",
@@ -55,17 +63,22 @@ export function MonthPicker({ value, onChange, taken }: MonthPickerProps) {
       <View style={styles.top}>
         <Text style={[styles.month, { color: colors.text }]}>{label}</Text>
         <TouchableOpacity
-          style={[styles.arrow, atStart && styles.off]}
+          style={styles.arrow}
           onPress={() => setMonth(moveMonth(month, -1))}
           disabled={atStart}
+          activeOpacity={PRESSED}
           accessibilityRole="button"
           accessibilityLabel="Earlier month"
         >
-          <ChevronLeft size={22} color={colors.text} />
+          <ChevronLeft
+            size={22}
+            color={atStart ? colors.iconInactive : colors.text}
+          />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.arrow}
           onPress={() => setMonth(moveMonth(month, 1))}
+          activeOpacity={PRESSED}
           accessibilityRole="button"
           accessibilityLabel="Later month"
         >
@@ -88,13 +101,14 @@ export function MonthPicker({ value, onChange, taken }: MonthPickerProps) {
           {week.map((day, i) => {
             if (!day) return <View key={i} style={styles.cell} />;
             const chosen = day === value;
-            const off = day < today || taken.includes(day);
+            const off = (!allowPast && day < today) || taken.includes(day);
             return (
               <TouchableOpacity
                 key={i}
                 style={styles.cell}
                 onPress={() => onChange(day)}
                 disabled={off}
+                activeOpacity={PRESSED}
                 accessibilityRole="button"
                 accessibilityLabel={formatBookingDay(day)}
                 accessibilityState={{ selected: chosen, disabled: off }}
@@ -112,7 +126,7 @@ export function MonthPicker({ value, onChange, taken }: MonthPickerProps) {
                         color: chosen
                           ? colors.buttonText
                           : off
-                            ? colors.iconInactive
+                            ? colors.textMuted
                             : colors.text,
                       },
                       (chosen || day === today) && styles.strong,
@@ -141,7 +155,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  off: { opacity: 0.3 },
   week: { flexDirection: "row", marginHorizontal: -6 },
   weekday: {
     flex: 1,

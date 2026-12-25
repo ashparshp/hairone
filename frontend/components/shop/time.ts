@@ -16,4 +16,10 @@ export const readTime = (text: string): string | null => {
   return `${hour.padStart(2, "0")}:${minute}`;
 };
 
-export const TIME_HELP = "Enter times like 10:00 or 18:30.";
+export const TIME_HELP = "Enter a time like 10:00";
+
+/** What to say under a typed time, or nothing when it is fine. */
+export const getTimeProblem = (text: string, optional?: boolean) => {
+  const time = readTime(text);
+  return time || (optional && time === "") ? undefined : TIME_HELP;
+};

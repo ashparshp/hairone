@@ -8,7 +8,6 @@ import {
   View,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MessageSquare } from "lucide-react-native";
 import {
   useAdminFetch,
@@ -16,12 +15,14 @@ import {
 } from "../../components/admin/AdminData";
 import { Sheet } from "../../components/ui/Sheet";
 import {
+  BottomBar,
   Button,
   Empty,
   Field,
   Header,
   ListItem,
   ListStates,
+  once,
   Screen,
 } from "../../components/ui/Kit";
 import { useTheme } from "../../context/ThemeContext";
@@ -33,7 +34,6 @@ export default function SupportScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { showToast } = useToast();
-  const insets = useSafeAreaInsets();
   const tickets = useAdminFetch<any[]>("/support/my", []);
 
   const [writing, setWriting] = useState(false);
@@ -41,6 +41,7 @@ export default function SupportScreen() {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
 
   useLoadOnFocus(tickets.load);
 
@@ -51,15 +52,14 @@ export default function SupportScreen() {
 
   const openForm = () => {
     setError("");
+    setShowErrors(false);
     setWriting(true);
   };
 
   const send = async () => {
-    if (!subject.trim() || !message.trim()) {
-      setError("Please fill in both fields.");
-      return;
-    }
+    setShowErrors(true);
     setError("");
+    if (!subject.trim() || !message.trim()) return;
     setSending(true);
     try {
       await api.post("/support", { subject, message });
@@ -113,7 +113,7 @@ export default function SupportScreen() {
             <ListItem index={index} count={rows.length}>
               <TouchableOpacity
                 style={styles.row}
-                onPress={() => router.push(`/support/${item._id}` as any)}
+                onPress={once(() => router.push(`/support/${item._id}` as any))}
                 activeOpacity={0.6}
                 accessibilityRole="button"
               >
@@ -148,18 +148,9 @@ export default function SupportScreen() {
         }}
       />
       {rows.length ? (
-        <View
-          style={[
-            styles.footer,
-            {
-              backgroundColor: colors.background,
-              borderTopColor: colors.border,
-              paddingBottom: Math.max(insets.bottom, 12),
-            },
-          ]}
-        >
+        <BottomBar>
           <Button label="Write to us" onPress={openForm} />
-        </View>
+        </BottomBar>
       ) : null}
 
       <Sheet
@@ -175,6 +166,9 @@ export default function SupportScreen() {
           label="Subject"
           value={subject}
           onChangeText={setSubject}
+          error={
+            showErrors && !subject.trim() ? "Please enter a subject" : undefined
+          }
           placeholder="For example: my last booking"
           maxLength={150}
         />
@@ -182,6 +176,9 @@ export default function SupportScreen() {
           label="Message"
           value={message}
           onChangeText={setMessage}
+          error={
+            showErrors && !message.trim() ? "Please write a message" : undefined
+          }
           placeholder="What happened, and how can we help?"
           maxLength={2000}
           multiline
@@ -198,5 +195,4 @@ const styles = StyleSheet.create({
   subject: { flex: 1, fontSize: 16, fontWeight: "600" },
   time: { fontSize: 13 },
   preview: { fontSize: 14, lineHeight: 20 },
-  footer: { paddingHorizontal: 20, paddingTop: 12, borderTopWidth: 1 },
 });

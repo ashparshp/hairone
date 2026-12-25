@@ -1,17 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { type ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { FormPage } from '../../components/shop/FormPage';
-import { EditRow, SwitchRow } from '../../components/shop/FormRows';
+import { EditRow } from '../../components/shop/FormRows';
 import { FormSheet } from '../../components/shop/FormSheet';
 import { MonthPicker } from '../../components/shop/MonthPicker';
 import { TimeFields } from '../../components/shop/TimeFields';
-import { readTime, TIME_HELP } from '../../components/shop/time';
-import { Button, Field, Group, ListSkeleton, Row, Section } from '../../components/ui/Kit';
+import { getTimeProblem, readTime } from '../../components/shop/time';
+import { Button, Field, Group, ListSkeleton, Row, Section, SwitchRow } from '../../components/ui/Kit';
 import api from '../../services/api';
 import { getErrorMessage } from '../../utils/adminDisplay';
 import { formatBookingDay } from '../../utils/bookingDisplay';
@@ -74,11 +74,18 @@ export default function ManageBarberScreen() {
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [edit, setEdit] = useState<Edit>(NO_EDIT);
-  const [sheetError, setSheetError] = useState('');
+  const [sheetTried, setSheetTried] = useState(false);
 
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [fetching, setFetching] = useState(!!barberId);
+  const [saved, setSaved] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+
+  // The form as it was loaded, to see whether anything was changed.
+  const values = JSON.stringify([name, startHour, endHour, breaks, weeklySchedule, specialHours]);
+  const [loaded, setLoaded] = useState('');
+  if (!fetching && !loaded) setLoaded(values);
 
   useEffect(() => {
     let left = false;
@@ -111,14 +118,21 @@ export default function ManageBarberScreen() {
     return () => { left = true; };
   }, [barberId, shopId]);
 
+  // Only after a render, when nothing is unsaved any more.
+  useEffect(() => {
+    if (saved) router.back();
+  }, [saved, router]);
+
   const usualStart = readTime(startHour);
   const usualEnd = readTime(endHour);
 
   const handleSave = async () => {
     setTried(true);
     if (!shopId) return showToast("Shop ID missing", "error");
-    if (!name.trim()) return showToast("Enter the name of the barber", "error");
-    if (!usualStart || !usualEnd) return showToast(TIME_HELP, "error");
+    if (!name.trim() || !usualStart || !usualEnd) {
+      scroll.current?.scrollTo({ y: 0 });
+      return;
+    }
 
     setSaving(true);
     try {
@@ -144,7 +158,7 @@ export default function ManageBarberScreen() {
         await api.post('/shops/barbers', { ...payload, shopId });
         showToast("New barber added", "success");
       }
-      router.back();
+      setSaved(true);
     } catch (e) {
       showToast(getErrorMessage(e, "Failed to save details."), "error");
       console.log(e);
@@ -155,14 +169,11 @@ export default function ManageBarberScreen() {
 
   const openSheet = (values: Partial<Edit>) => {
     setEdit({ ...NO_EDIT, ...values });
-    setSheetError('');
+    setSheetTried(false);
     setSheetOpen(true);
   };
 
-  const changeEdit = (values: Partial<Edit>) => {
-    setEdit(current => ({ ...current, ...values }));
-    setSheetError('');
-  };
+  const changeEdit = (values: Partial<Edit>) => setEdit(current => ({ ...current, ...values }));
 
   const editBreak = (index: number) => {
     const br = breaks[index] || { startTime: '15:00', endTime: '15:30', title: 'Break' };
@@ -178,23 +189,32 @@ export default function ManageBarberScreen() {
     const day = specialHours[index];
     openSheet(day
       ? { kind: 'special', index, date: day.date, isOpen: day.isOpen, start: day.startHour, end: day.endHour }
-      : { kind: 'special', index, start: startHour, end: endHour });
+      : { kind: 'special', index, isOpen: false, start: startHour, end: endHour });
   };
 
   const setDayOpen = (index: number, isOpen: boolean) =>
     setWeeklySchedule(replaceAt(weeklySchedule, index, { ...weeklySchedule[index], isOpen }));
 
+  const noDate = edit.kind === 'special' && !edit.date;
+  const getEditProblems = (): [string | undefined, string | undefined] => {
+    if (!edit.isOpen) return [undefined, undefined];
+    // Only a break needs both: a day without its own hours follows the usual ones.
+    const optional = edit.kind !== 'break';
+    const start = readTime(edit.start);
+    const same = start && start === readTime(edit.end);
+    return [
+      getTimeProblem(edit.start, optional),
+      same ? 'Same as the start' : getTimeProblem(edit.end, optional),
+    ];
+  };
+  const editProblems = getEditProblems();
+
   const confirmSheet = () => {
+    setSheetTried(true);
+    if (noDate || editProblems.some(Boolean)) return;
     const { kind, index, date, isOpen } = edit;
     const start = readTime(edit.start);
     const end = readTime(edit.end);
-
-    if (kind === 'special' && !date) return setSheetError('Choose a date.');
-    if (isOpen) {
-      const readable = start !== null && end !== null;
-      if (!readable || (kind === 'break' && !(start && end))) return setSheetError(TIME_HELP);
-      if (start && start === end) return setSheetError('Start and end must be different.');
-    }
 
     if (kind === 'break') {
       setBreaks(replaceAt(breaks, index, { ...breaks[index], startTime: start, endTime: end, title: edit.title }));
@@ -248,6 +268,8 @@ export default function ManageBarberScreen() {
       <FormPage
         title={title}
         onBack={() => router.back()}
+        dirty={!saved && !!loaded && values !== loaded}
+        scroll={scroll}
         footer={
           <Button label={barberId ? 'Save changes' : 'Add barber'} onPress={handleSave} busy={saving} />
         }
@@ -267,6 +289,7 @@ export default function ManageBarberScreen() {
             end={endHour}
             onStart={setStartHour}
             onEnd={setEndHour}
+            errors={tried ? [getTimeProblem(startHour), getTimeProblem(endHour)] : undefined}
           />
         </View>
 
@@ -284,6 +307,9 @@ export default function ManageBarberScreen() {
         </Group>
 
         <Section title="Week" />
+        <Text style={[styles.note, { color: colors.textMuted }]}>
+          Tap a day to give it other hours.
+        </Text>
         <Group>
           {weeklySchedule.map((day, index) => (
             <EditRow
@@ -297,9 +323,6 @@ export default function ManageBarberScreen() {
             />
           ))}
         </Group>
-        <Text style={[styles.note, { color: colors.textMuted }]}>
-          Tap a day to give it other hours.
-        </Text>
 
         <Section title="Holidays and special dates" />
         <Group>
@@ -319,7 +342,7 @@ export default function ManageBarberScreen() {
         visible={sheetOpen}
         title={sheetTitle}
         confirmLabel={edit.kind === 'day' || !isNew ? 'Done' : 'Add'}
-        error={sheetError}
+        error={sheetTried && noDate ? 'Choose a date.' : undefined}
         onConfirm={confirmSheet}
         onClose={() => setSheetOpen(false)}
         remove={
@@ -360,11 +383,12 @@ export default function ManageBarberScreen() {
             onStart={(start) => changeEdit({ start })}
             onEnd={(end) => changeEdit({ end })}
             hints={edit.kind === 'break' ? ['13:00', '14:00'] : [startHour, endHour]}
+            errors={sheetTried ? editProblems : undefined}
           />
         ) : null}
         {edit.kind === 'day' ? (
           <Text style={[styles.sheetNote, { color: colors.textMuted }]}>
-            Leave both empty to use the usual hours, {showHours(startHour, endHour)}.
+            Leave both empty for {showHours(startHour, endHour)}, the usual hours.
           </Text>
         ) : null}
       </FormSheet>
@@ -374,7 +398,7 @@ export default function ManageBarberScreen() {
 
 const styles = StyleSheet.create({
   fields: { gap: 18, paddingHorizontal: 20 },
-  note: { fontSize: 13, marginTop: 10, marginHorizontal: 20 },
+  note: { fontSize: 13, lineHeight: 18, marginTop: -6, marginBottom: 10, marginHorizontal: 20 },
   inSheet: { marginHorizontal: 0, borderRadius: 14 },
   sheetNote: { fontSize: 14, lineHeight: 20 },
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { formatDuration } from "../../utils/duration";
 import {
   formatServices,
   getBarberName,
@@ -18,7 +19,8 @@ import {
 } from "../ui/Kit";
 import { OwnerSheet } from "./OwnerSheet";
 import {
-  formatDuration,
+  canBeNoShow,
+  canCheckIn,
   formatVisitDay,
   formatVisitTime,
   getToCollect,
@@ -41,8 +43,11 @@ type VisitSheetProps = {
   pin: string;
   error: string;
   busy: boolean;
+  now: number;
   onPin: (pin: string) => void;
   onStep: (step: VisitStep) => void;
+  /** Only when the step was opened from the details. */
+  onBack?: () => void;
   onAccept: () => void;
   onCheckIn: () => void;
   onSubmitPin: () => void;
@@ -66,6 +71,7 @@ export function VisitSheet({ visit, step, ...props }: VisitSheetProps) {
     <OwnerSheet
       visible={props.visible}
       error={props.error}
+      closeButton={step === "details"}
       onClose={props.onClose}
       {...content}
     />
@@ -84,6 +90,7 @@ type StepProps = Omit<VisitSheetProps, "visit" | "step"> & { visit: Visit };
 function getDetails({
   visit,
   busy,
+  now,
   onStep,
   onAccept,
   onCheckIn,
@@ -98,31 +105,36 @@ function getDetails({
   // The amount to collect can be lower than the price when credit was used.
   const showPrice = money && isActiveBooking(visit) && getToCollect(visit) !== price;
 
+  const noShow = canBeNoShow(visit, now) ? (
+    <Button
+      label="No-show"
+      kind="outline"
+      disabled={busy}
+      onPress={() => onStep("no-show")}
+      style={styles.half}
+    />
+  ) : null;
   const buttons =
     visit.status === "pending" ? (
       <>
         <Button label="Accept" busy={busy} onPress={onAccept} />
         <Button
           label="Decline"
-          kind="dangerOutline"
+          kind="outline"
           disabled={busy}
           onPress={() => onStep("cancel")}
         />
       </>
     ) : visit.status === "upcoming" ? (
       <>
-        <Button label="Check in" busy={busy} onPress={onCheckIn} />
+        {canCheckIn(visit, now) ? (
+          <Button label="Check in" busy={busy} onPress={onCheckIn} />
+        ) : null}
         <View style={styles.pair}>
-          <Button
-            label="No-show"
-            kind="outline"
-            disabled={busy}
-            onPress={() => onStep("no-show")}
-            style={styles.half}
-          />
+          {noShow}
           <Button
             label="Cancel visit"
-            kind="dangerOutline"
+            kind="outline"
             disabled={busy}
             onPress={() => onStep("cancel")}
             style={styles.half}
@@ -136,12 +148,7 @@ function getDetails({
           disabled={busy}
           onPress={() => onStep("complete")}
         />
-        <Button
-          label="No-show"
-          kind="outline"
-          disabled={busy}
-          onPress={() => onStep("no-show")}
-        />
+        {noShow ? <View style={styles.pair}>{noShow}</View> : null}
       </>
     ) : visit.status === "blocked" ? (
       <Button
@@ -191,11 +198,21 @@ function getPinStep({
   busy,
   onPin,
   onSubmitPin,
+  onBack,
+  onClose,
 }: StepProps): SheetContent {
   return {
     title: `Check in ${getVisitName(visit)}`,
     text: "Ask for the PIN on their ticket.",
-    footer: <Button label="Check in" busy={busy} onPress={onSubmitPin} />,
+    footer: (
+      <StepButtons
+        confirm="Check in"
+        busy={busy}
+        onConfirm={onSubmitPin}
+        onBack={onBack}
+        onClose={onClose}
+      />
+    ),
     children: (
       <PinInput
         value={pin}
@@ -282,7 +299,6 @@ function getQuestion(visit: Visit, step: "complete" | "no-show" | "cancel") {
       }. This cannot be undone.`,
       confirm: "Decline",
       status: "cancelled" as const,
-      danger: true,
     };
   }
   return {
@@ -290,7 +306,6 @@ function getQuestion(visit: Visit, step: "complete" | "no-show" | "cancel") {
     text: `${name}, ${when}. This cannot be undone.`,
     confirm: "Cancel visit",
     status: "cancelled" as const,
-    danger: true,
   };
 }
 
@@ -299,31 +314,54 @@ function getQuestionStep({
   step,
   busy,
   onMove,
+  onBack,
   onClose,
 }: StepProps & { step: "complete" | "no-show" | "cancel" }): SheetContent {
-  const { title, text, confirm, status, danger } = getQuestion(visit, step);
+  const { title, text, confirm, status } = getQuestion(visit, step);
   return {
     title,
     text,
     footer: (
-      <View style={styles.pair}>
-        <Button
-          label="Back"
-          kind="outline"
-          disabled={busy}
-          onPress={onClose}
-          style={styles.half}
-        />
-        <Button
-          label={confirm}
-          kind={danger ? "dangerOutline" : "primary"}
-          busy={busy}
-          onPress={() => onMove(status)}
-          style={styles.half}
-        />
-      </View>
+      <StepButtons
+        confirm={confirm}
+        busy={busy}
+        onConfirm={() => onMove(status)}
+        onBack={onBack}
+        onClose={onClose}
+      />
     ),
   };
+}
+
+type StepButtonsProps = Pick<StepProps, "busy" | "onBack" | "onClose"> & {
+  confirm: string;
+  onConfirm: () => void;
+};
+
+function StepButtons({
+  confirm,
+  busy,
+  onConfirm,
+  onBack,
+  onClose,
+}: StepButtonsProps) {
+  return (
+    <View style={styles.pair}>
+      <Button
+        label={onBack ? "Back" : "Cancel"}
+        kind="outline"
+        disabled={busy}
+        onPress={onBack || onClose}
+        style={styles.half}
+      />
+      <Button
+        label={confirm}
+        busy={busy}
+        onPress={onConfirm}
+        style={styles.half}
+      />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { Image } from "expo-image";
 import * as Location from "expo-location";
 import { MapPin, Search, SlidersHorizontal, X } from "lucide-react-native";
@@ -29,9 +30,12 @@ import {
   Empty,
   Failed,
   Field,
+  IconButton,
+  PRESSED,
   Screen,
   Stale,
   TAB_BAR_SPACE,
+  TextButton,
 } from "../../components/ui/Kit";
 import { UserAvatar } from "../../components/UserAvatar";
 import api from "../../services/api";
@@ -66,6 +70,8 @@ function useSettled<T>(value: T, delay: number): T {
 }
 
 export default function HomeScreen() {
+  const list = useRef<FlatList<any>>(null);
+  useScrollToTop(list);
   const router = useRouter();
   const { user, login, token } = useAuth();
   const { colors } = useTheme();
@@ -159,7 +165,9 @@ export default function HomeScreen() {
   const updateLocation = async () => {
     // After a second "no" the phone does not ask again; only its settings help.
     if (Platform.OS !== "web") {
-      const now = await Location.getForegroundPermissionsAsync().catch(() => null);
+      const now = await Location.getForegroundPermissionsAsync().catch(
+        () => null,
+      );
       if (now && !now.granted && !now.canAskAgain) {
         Linking.openSettings().catch(() => {});
         return;
@@ -212,6 +220,13 @@ export default function HomeScreen() {
   const nearby = Boolean(location) && distance < ANY_DISTANCE;
   // A search looks everywhere, so the distance says nothing then.
   const range = nearby && !searchText.trim() ? ` · within ${distance} km` : "";
+  // Follows the list on screen, so this stays until the new one is there.
+  const shownRadius = answered?.match(/radius=([\d.]+)/)?.[1];
+  const canLookFurther =
+    data.length > 0 &&
+    Boolean(shownRadius) &&
+    !searchText.trim() &&
+    !search;
   const locating = isLocating || !hasAttemptedLocation;
   const place = locating && !location ? "Locating..." : locationName;
   const count = shops.length;
@@ -253,14 +268,13 @@ export default function HomeScreen() {
         />
       );
     }
-    return (
-      <Empty title="No salons yet" text="New salons will show up here." />
-    );
+    return <Empty title="No salons yet" text="New salons will show up here." />;
   };
 
   return (
     <Screen>
       <FlatList
+        ref={list}
         data={data}
         keyExtractor={(item) => item._id}
         renderItem={({ item }) => (
@@ -290,6 +304,7 @@ export default function HomeScreen() {
               </View>
               <TouchableOpacity
                 onPress={() => router.push("/(tabs)/profile")}
+                activeOpacity={PRESSED}
                 accessibilityRole="button"
                 accessibilityLabel="Your profile"
               >
@@ -307,6 +322,7 @@ export default function HomeScreen() {
               style={styles.place}
               onPress={updateLocation}
               disabled={locating}
+              activeOpacity={PRESSED}
               accessibilityRole="button"
               accessibilityLabel={`${formatPlace(place)}${range}. Update location`}
             >
@@ -351,27 +367,27 @@ export default function HomeScreen() {
                 returnKeyType="search"
                 accessibilityLabel="Search salons or services"
               />
-              <TouchableOpacity
-                onPress={() => setShowFilters(true)}
-                style={[
-                  styles.filter,
-                  {
-                    backgroundColor: changed
-                      ? colors.buttonBackground
-                      : colors.card,
-                    borderColor: changed
-                      ? colors.buttonBackground
-                      : colors.border,
-                  },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={changed ? "Filters, in use" : "Filters"}
-              >
-                <SlidersHorizontal
-                  size={20}
-                  color={changed ? colors.buttonText : colors.text}
+              <View>
+                <IconButton
+                  icon={SlidersHorizontal}
+                  label={changed ? "Filters, in use" : "Filters"}
+                  onPress={() => setShowFilters(true)}
+                  look="outline"
+                  square
                 />
-              </TouchableOpacity>
+                {changed ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.mark,
+                      {
+                        backgroundColor: colors.buttonBackground,
+                        borderColor: colors.card,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
             </View>
 
             <ChipRow>
@@ -393,6 +409,20 @@ export default function HomeScreen() {
           </>
         }
         ListEmptyComponent={<>{emptyState()}</>}
+        ListFooterComponent={
+          canLookFurther ? (
+            <View style={styles.further}>
+              <Text style={[styles.furtherText, { color: colors.textMuted }]}>
+                {`That is all within ${shownRadius} km`}
+              </Text>
+              <TextButton
+                label={pending ? "Looking..." : "Show more salons"}
+                onPress={() => setDistance(ANY_DISTANCE)}
+                disabled={pending}
+              />
+            </View>
+          ) : null
+        }
       />
 
       <FilterSheet
@@ -451,13 +481,16 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   search: { flex: 1 },
-  filter: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+  mark: {
+    position: "absolute",
+    top: 9,
+    right: 9,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
   },
   gap: { minHeight: 16, justifyContent: "center" },
+  further: { alignItems: "center", paddingHorizontal: 20 },
+  furtherText: { fontSize: 14, lineHeight: 20 },
 });

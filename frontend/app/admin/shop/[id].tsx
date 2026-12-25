@@ -32,6 +32,8 @@ import {
   type Tone,
 } from "../../../components/admin/AdminUI";
 import { AdminSheet } from "../../../components/admin/AdminSheet";
+import { NotLoaded } from "../../../components/ui/NotLoaded";
+import { Chip, ChipRow, PRESSED } from "../../../components/ui/Kit";
 import { RemoteImage } from "../../../components/RemoteImage";
 import {
   formatDate,
@@ -68,6 +70,13 @@ const BOOKING_STATUS: Record<string, { label: string; tone: Tone }> = {
   "no-show": { label: "Did not come", tone: "muted" },
   missed: { label: "Missed", tone: "muted" },
   blocked: { label: "Blocked time", tone: "muted" },
+};
+
+/** What was booked, unless it only says again what kind of booking it is. */
+const getWhat = (booking: any) => {
+  const services = formatServices(booking);
+  const repeats = ["Walk-in Customer", "Blocked Slot"].includes(services);
+  return (repeats ? "" : services) || booking.notes;
 };
 
 export default function AdminShop() {
@@ -130,7 +139,7 @@ export default function AdminShop() {
 
   return (
     <AdminScreen>
-      <AdminHeader title="" onBack={() => router.back()} />
+      <AdminHeader title="Shop" onBack={() => router.back()} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
@@ -225,7 +234,7 @@ export default function AdminShop() {
                                   ? "Deleted account"
                                   : "Walk-in customer")
                           }
-                          subtitle={formatServices(b) || b.notes}
+                          subtitle={getWhat(b)}
                           note={`${formatBookingDay(b.date)}, ${b.startTime}`}
                           value={blocked ? undefined : formatRupees(getPrice(b))}
                           valueNote={blocked ? undefined : status?.label || b.status}
@@ -290,7 +299,7 @@ export default function AdminShop() {
 
               <AdminButton
                 label={suspended ? "Bring shop back" : "Suspend shop"}
-                kind={suspended ? "primary" : "dangerOutline"}
+                kind={suspended ? "primary" : "outline"}
                 onPress={ask}
                 style={styles.suspend}
               />
@@ -312,7 +321,6 @@ export default function AdminShop() {
             : "Customers will not see it, and its upcoming bookings are cancelled. You can bring the shop back later, but not those bookings."
         }
         confirmLabel={suspended ? "Bring back" : "Suspend"}
-        danger={!suspended}
         busy={busy}
         disabled={!suspended && !reason.trim()}
         error={error}
@@ -320,7 +328,7 @@ export default function AdminShop() {
           suspended
             ? undefined
             : {
-                label: "Reason",
+                label: "Reason (needed)",
                 value: reason,
                 onChange: setReason,
                 placeholder: "For example: repeated complaints",
@@ -428,39 +436,18 @@ function Earnings({
   return (
     <>
       <AdminSection title="Shop earnings" />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-      >
-        {RANGES.map(({ key, label }) => {
-          const active = key === range;
-          return (
-            <TouchableOpacity
+      <View style={styles.chips}>
+        <ChipRow>
+          {RANGES.map(({ key, label }) => (
+            <Chip
               key={key}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: active ? colors.buttonBackground : colors.card,
-                  borderColor: active ? colors.buttonBackground : colors.border,
-                },
-              ]}
+              label={label}
+              active={key === range}
               onPress={() => choose(key)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-            >
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: active ? colors.buttonText : colors.text },
-                ]}
-              >
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+            />
+          ))}
+        </ChipRow>
+      </View>
 
       <AdminGroup>
         <View style={styles.earned}>
@@ -477,6 +464,7 @@ function Earnings({
                     },
                   ]}
                   onPress={() => setPicking(picking === index ? null : index)}
+                  activeOpacity={PRESSED}
                   accessibilityRole="button"
                 >
                   <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
@@ -503,15 +491,7 @@ function Earnings({
             />
           ) : null}
           {failed ? (
-            <TouchableOpacity
-              style={styles.failed}
-              onPress={load}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.body, { color: colors.statusDanger }]}>
-                Did not load. Tap to try again.
-              </Text>
-            </TouchableOpacity>
+            <NotLoaded text="The earnings did not load." onRetry={load} />
           ) : (
             <>
               <Text
@@ -558,15 +538,7 @@ const styles = StyleSheet.create({
   none: { fontSize: 15, paddingHorizontal: 20 },
   wide: { marginHorizontal: 20, marginTop: 12 },
   suspend: { marginHorizontal: 20, marginTop: 28 },
-  chips: { paddingHorizontal: 20, gap: 8, paddingBottom: 12 },
-  chip: {
-    minHeight: 40,
-    justifyContent: "center",
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  chipText: { fontSize: 14, fontWeight: "600" },
+  chips: { marginBottom: 12 },
   earned: { padding: 16 },
   earnedValue: {
     fontSize: 32,
@@ -586,5 +558,4 @@ const styles = StyleSheet.create({
   },
   dateLabel: { fontSize: 12 },
   dateText: { fontSize: 15, fontWeight: "600", marginTop: 1 },
-  failed: { minHeight: 44, justifyContent: "center" },
 });

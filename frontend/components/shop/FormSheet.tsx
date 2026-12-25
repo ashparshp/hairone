@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { Button } from "../ui/Kit";
+import { Button, TextButton } from "../ui/Kit";
 import { BottomSheet, SheetScroll } from "../ui/Sheet";
 
 type FormSheetProps = {
@@ -79,7 +79,7 @@ function SheetBody({
       <View style={styles.actions}>
         <Button
           label={question ? "Keep" : "Cancel"}
-          kind="plain"
+          kind="outline"
           onPress={question ? () => setAsking(false) : onClose}
           disabled={busy}
           style={styles.action}
@@ -87,7 +87,6 @@ function SheetBody({
         {question ? (
           <Button
             label="Delete"
-            kind="dangerPlain"
             onPress={remove!.onConfirm}
             busy={busy}
             style={styles.action}
@@ -102,16 +101,13 @@ function SheetBody({
         )}
       </View>
       {remove && !question ? (
-        <TouchableOpacity
-          style={styles.remove}
+        <TextButton
+          label={remove.label}
+          tone="muted"
           onPress={remove.question ? () => setAsking(true) : remove.onConfirm}
           disabled={busy}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.removeText, { color: colors.statusDanger }]}>
-            {remove.label}
-          </Text>
-        </TouchableOpacity>
+          style={styles.remove}
+        />
       ) : null}
     </>
   );
@@ -144,13 +140,6 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingHorizontal: 20,
   },
-  action: { flex: 1, paddingHorizontal: 12 },
-  remove: {
-    minHeight: 48,
-    marginTop: 6,
-    alignSelf: "center",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  removeText: { fontSize: 15, fontWeight: "600" },
+  action: { flex: 1, paddingHorizontal: 6 },
+  remove: { marginTop: 6, alignSelf: "center", paddingHorizontal: 20 },
 });

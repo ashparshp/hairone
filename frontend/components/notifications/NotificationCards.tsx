@@ -1,12 +1,5 @@
 import React, { useEffect, useState } from "react";
-import {
-  StyleProp,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  ViewStyle,
-} from "react-native";
+import { StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 import { Bell, X } from "lucide-react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useNotifications } from "../../context/NotificationsContext";
@@ -14,8 +7,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { Spacing } from "../../constants/Spacing";
 import { readFlag, writeFlag } from "../../utils/phoneFlags";
-import { Button } from "../ui/Kit";
-import { SwitchRow } from "./SwitchRow";
+import { Button, IconButton, SwitchRow } from "../ui/Kit";
 import { useMessageSettings } from "./useMessageSettings";
 
 /** A card that has been put away never comes back on this phone. */
@@ -45,16 +37,14 @@ type CloseButtonProps = {
 };
 
 function CloseButton({ onPress, style }: CloseButtonProps) {
-  const { colors } = useTheme();
   return (
-    <TouchableOpacity
-      style={[styles.close, style]}
+    <IconButton
+      icon={X}
+      label="Do not show this again"
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel="Do not show this again"
-    >
-      <X size={18} color={colors.textMuted} />
-    </TouchableOpacity>
+      muted
+      style={style}
+    />
   );
 }
 
@@ -95,7 +85,7 @@ function TurnOn({ title, text, onPutAway }: TurnOnProps) {
       <Button
         label="Turn on notifications"
         onPress={ask}
-        disabled={asking}
+        busy={asking}
         style={styles.button}
       />
     </View>
@@ -108,7 +98,9 @@ export function CustomerNotificationCard({ pending }: { pending: boolean }) {
   const { user } = useAuth();
   const { features, permission, refresh } = useNotifications();
   const { whatsapp, change } = useMessageSettings();
-  const [whatsappAway, putWhatsappAway] = usePutAway("hairone_whatsapp_card_v1");
+  const [whatsappAway, putWhatsappAway] = usePutAway(
+    "hairone_whatsapp_card_v1",
+  );
   // The switch stays where it is after it has been turned on.
   const [offered, setOffered] = useState(false);
 
@@ -221,14 +213,8 @@ const styles = StyleSheet.create({
   title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   text: { fontSize: 14, lineHeight: 20, marginTop: Spacing.xs },
   button: { marginTop: 14 },
-  close: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   // The icon lines up with the card, the area to touch reaches further.
-  closeCorner: { marginTop: -11, marginRight: -13, marginLeft: -20 },
+  closeCorner: { marginTop: -11, marginRight: -11, marginLeft: -20 },
   closeRow: { marginLeft: -Spacing.lg, marginRight: Spacing.xs },
   alone: { flexDirection: "row", alignItems: "center" },
   grow: { flex: 1 },

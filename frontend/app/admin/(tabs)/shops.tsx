@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
+import { useScrollToTop } from "@react-navigation/native";
 import { useTheme } from "../../../context/ThemeContext";
 import {
   useAdminFetch,
@@ -20,6 +21,8 @@ import {
 import { RemoteImage } from "../../../components/RemoteImage";
 
 export default function AdminShops() {
+  const list = useRef<FlatList<any>>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const router = useRouter();
   const shops = useAdminFetch<any[]>("/admin/shops", []);
@@ -74,6 +77,7 @@ export default function AdminShops() {
         onChange={setFilter}
       />
       <FlatList
+        ref={list}
         data={shops.loading || shops.failed ? [] : rows}
         keyExtractor={(shop) => shop._id}
         contentContainerStyle={styles.scroll}

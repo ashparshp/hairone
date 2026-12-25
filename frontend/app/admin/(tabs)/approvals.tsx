@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useScrollToTop } from "@react-navigation/native";
 import { useTheme } from "../../../context/ThemeContext";
 import { useToast } from "../../../context/ToastContext";
 import api from "../../../services/api";
@@ -53,6 +54,8 @@ const shopName = (item: any) =>
   item?.businessName || item?.partnerDraft?.businessName || "Unnamed shop";
 
 export default function AdminRequests() {
+  const list = useRef<any>(null);
+  useScrollToTop(list);
   const { colors } = useTheme();
   const toneColor = useToneColor();
   const { showToast } = useToast();
@@ -119,6 +122,7 @@ export default function AdminRequests() {
 
       {tab === "waiting" ? (
         <ScrollView
+          ref={list}
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
           refreshControl={
@@ -149,6 +153,7 @@ export default function AdminRequests() {
         </ScrollView>
       ) : (
         <FlatList
+          ref={list}
           data={reviewed.loading || reviewed.failed ? [] : reviewed.data}
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.scroll}
@@ -221,7 +226,6 @@ export default function AdminRequests() {
               : "They become a shop owner and can set up their shop right away."
         }
         confirmLabel={rejecting ? "Reject" : "Approve"}
-        danger={rejecting}
         busy={busy}
         error={error}
         input={
@@ -294,7 +298,7 @@ function RequestCard({
       <View style={styles.actions}>
         <AdminButton
           label="Reject"
-          kind="dangerPlain"
+          kind="plain"
           onPress={onReject}
           style={styles.action}
         />
@@ -322,5 +326,5 @@ const styles = StyleSheet.create({
   line: { fontSize: 14, lineHeight: 20, marginTop: 2 },
   gap: { marginTop: 8 },
   actions: { flexDirection: "row", gap: 10, marginTop: 16 },
-  action: { flex: 1, minHeight: 46 },
+  action: { flex: 1 },
 });

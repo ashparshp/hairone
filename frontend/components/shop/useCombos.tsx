@@ -5,11 +5,14 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
 import { getErrorMessage, plural } from "../../utils/adminDisplay";
+import { tick } from "../../utils/haptics";
 import { parsePrice } from "../../utils/input";
 import { formatMoney } from "../../utils/money";
+import { formatDuration } from "../../utils/duration";
 import { Empty, Field, Group } from "../ui/Kit";
 import { EditRow } from "./FormRows";
 import { FormSheet } from "./FormSheet";
+import { useAvailability } from "./useAvailability";
 
 /** The combos of a shop as a list, and the sheet to add or change one. */
 export function useCombos(shop: any, onShop: (shop: any) => void) {
@@ -20,6 +23,7 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -27,21 +31,32 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
   const combos: any[] = shop?.combos || [];
   const path = `/shops/${shop?._id}/combos`;
   const possible = services.length > 1;
+  const { isOn, toggle } = useAvailability(path, onShop);
 
   const parts = services.filter((service) => chosen.includes(service._id));
   const originalPrice = parts.reduce((sum, s) => sum + s.price, 0);
   const duration = parts.reduce((sum, s) => sum + s.duration, 0);
+
+  const amount = parsePrice(price);
+  const problems = {
+    name: name.trim() ? undefined : "Enter a name",
+    price: Number.isNaN(amount) ? "Enter a price like 500" : undefined,
+    services: chosen.length < 2,
+  };
+  const shown = tried ? problems : undefined;
 
   const show = (item: any) => {
     setEditing(item);
     setName(item?.name || "");
     setPrice(item ? String(item.price) : "");
     setChosen(item?.items || []);
+    setTried(false);
     setError("");
     setOpen(true);
   };
 
   const choose = (id: string) => {
+    tick();
     setError("");
     setChosen((current) =>
       current.includes(id)
@@ -51,13 +66,10 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
   };
 
   const save = async () => {
-    if (!name.trim() || !price || chosen.length < 2) {
-      setError("Please enter name, price and select at least 2 services.");
-      return;
-    }
-    const amount = parsePrice(price);
-    if (Number.isNaN(amount)) {
-      setError("Enter a price like 500 or 499.50.");
+    setTried(true);
+    if (problems.name || problems.price || problems.services) {
+      // With many services the wrong field may be out of view.
+      setError("Check the fields in red.");
       return;
     }
 
@@ -105,25 +117,16 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
     }
   };
 
-  const toggle = async (item: any, isAvailable: boolean) => {
-    try {
-      const res = await api.put(`${path}/${item._id}`, { isAvailable });
-      onShop(res.data);
-    } catch (e) {
-      showToast(getErrorMessage(e, "Failed to update status"), "error");
-    }
-  };
-
   const list = combos.length ? (
     <Group>
       {combos.map((item) => {
-        const on = item.isAvailable !== false;
+        const on = isOn(item);
         const count = plural(item.items?.length || 0, "service");
         return (
           <EditRow
             key={item._id}
             title={item.name}
-            text={`${count}, ${item.duration} min${on ? "" : ", not bookable"}`}
+            text={`${count}, ${formatDuration(item.duration)}${on ? "" : ", not bookable"}`}
             value={formatMoney(item.price)}
             oldValue={
               item.originalPrice > item.price
@@ -179,6 +182,7 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
         }}
         placeholder="Haircut and shave"
         maxLength={120}
+        error={shown?.name}
       />
       <View>
         <Text style={[styles.label, { color: colors.text }]}>
@@ -206,11 +210,13 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
                         : colors.card,
                       borderColor: checked
                         ? colors.buttonBackground
-                        : colors.borderSoft,
+                        : colors.textMuted,
                     },
                   ]}
                 >
-                  {checked ? <Check size={14} color={colors.buttonText} /> : null}
+                  {checked ? (
+                    <Check size={14} color={colors.buttonText} />
+                  ) : null}
                 </View>
                 <Text
                   style={[styles.serviceName, { color: colors.text }]}
@@ -218,13 +224,25 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
                 >
                   {service.name}
                 </Text>
-                <Text style={[styles.servicePrice, { color: colors.textMuted }]}>
+                <Text
+                  style={[styles.servicePrice, { color: colors.textMuted }]}
+                >
                   {formatMoney(service.price)}
                 </Text>
               </TouchableOpacity>
             );
           })}
         </Group>
+        {problems.services ? (
+          <Text
+            style={[
+              styles.hint,
+              { color: tried ? colors.statusDanger : colors.textMuted },
+            ]}
+          >
+            Choose at least two services.
+          </Text>
+        ) : null}
       </View>
       <Field
         label="Combo price (₹)"
@@ -236,10 +254,11 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
         placeholder="500"
         keyboardType="decimal-pad"
         hint={
-          chosen.length > 1
-            ? `${formatMoney(originalPrice)} when booked one by one, ${duration} min in total.`
-            : "Choose at least two services."
+          problems.services
+            ? undefined
+            : `${formatMoney(originalPrice)} when booked one by one, ${formatDuration(duration)} in total.`
         }
+        error={shown?.price}
       />
     </FormSheet>
   );
@@ -250,6 +269,7 @@ export function useCombos(shop: any, onShop: (shop: any) => void) {
 const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: "600", marginBottom: 8 },
   services: { marginHorizontal: 0, borderRadius: 14 },
+  hint: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   service: {
     flexDirection: "row",
     alignItems: "center",

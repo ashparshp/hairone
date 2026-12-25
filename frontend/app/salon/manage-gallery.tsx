@@ -8,9 +8,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
 import { RemoteImage } from '../../components/RemoteImage';
-import { PageFooter } from '../../components/shop/FormPage';
 import { imagePart } from '../../components/shop/useShopForm';
-import { Button, Empty, Failed, Header, ListSkeleton, Screen } from '../../components/ui/Kit';
+import { BottomBar, Button, Empty, Failed, Header, IconButton, ListSkeleton, once, PRESSED, Screen } from '../../components/ui/Kit';
 import api from '../../services/api';
 import { getErrorMessage } from '../../utils/adminDisplay';
 import { getTargetShopId } from '../../utils/shop';
@@ -120,8 +119,8 @@ export default function ManageGalleryScreen() {
             renderItem={({ item, index }) => (
               <TouchableOpacity
                 style={[styles.photo, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}
-                onPress={() => setSelected(item)}
-                activeOpacity={0.85}
+                onPress={once(() => setSelected(item))}
+                activeOpacity={PRESSED}
                 accessibilityRole="button"
                 accessibilityLabel={`Open photo ${index + 1} of ${gallery.length}`}
               >
@@ -140,9 +139,9 @@ export default function ManageGalleryScreen() {
               />
             }
           />
-          <PageFooter>
+          <BottomBar>
             <Button label="Add photo" onPress={addPhoto} busy={uploading} />
-          </PageFooter>
+          </BottomBar>
         </>
       )}
       <Modal
@@ -182,45 +181,30 @@ function PhotoViewer({
   return (
     <View style={[styles.viewer, { backgroundColor: colors.shadow }]}>
       <View style={[styles.viewerTop, { paddingTop: insets.top + 6 }]}>
-        <TouchableOpacity
-          style={styles.close}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        >
-          <X size={26} color={colors.white} />
-        </TouchableOpacity>
+        <IconButton icon={X} label="Close" look="photo" onPress={onClose} />
       </View>
       <RemoteImage uri={uri} style={styles.fullImage} resizeMode="contain" />
       <View style={[styles.viewerBottom, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        {/* Its line is always there, so the photo stays in place. */}
+        <Text style={[styles.question, { color: colors.white }]}>{asking ? 'Delete this photo?' : ' '}</Text>
         {asking ? (
-          <>
-            <Text style={[styles.question, { color: colors.white }]}>Delete this photo?</Text>
-            <View style={styles.answers}>
-              <Button
-                label="Keep"
-                kind="plain"
-                onPress={() => setAsking(false)}
-                disabled={deleting}
-                style={styles.fill}
-              />
-              <Button
-                label="Delete"
-                kind="dangerPlain"
-                onPress={() => { setDeleting(true); onDelete(); }}
-                busy={deleting}
-                style={styles.fill}
-              />
-            </View>
-          </>
+          <View style={styles.answers}>
+            <Button
+              label="Keep"
+              kind="plain"
+              onPress={() => setAsking(false)}
+              disabled={deleting}
+              style={styles.fill}
+            />
+            <Button
+              label="Delete"
+              onPress={() => { setDeleting(true); onDelete(); }}
+              busy={deleting}
+              style={styles.fill}
+            />
+          </View>
         ) : (
-          <TouchableOpacity
-            style={styles.delete}
-            onPress={() => setAsking(true)}
-            accessibilityRole="button"
-          >
-            <Text style={[styles.deleteText, { color: colors.white }]}>Delete photo</Text>
-          </TouchableOpacity>
+          <Button label="Delete photo" kind="plain" onPress={() => setAsking(true)} />
         )}
       </View>
     </View>
@@ -243,12 +227,9 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
 
   viewer: { flex: 1 },
-  viewerTop: { alignItems: 'flex-end', paddingHorizontal: 10 },
-  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  viewerTop: { alignItems: 'flex-end', paddingHorizontal: 12, paddingBottom: 6 },
   fullImage: { flex: 1, backgroundColor: 'transparent' },
   viewerBottom: { paddingHorizontal: 20, paddingTop: 12 },
   question: { fontSize: 16, fontWeight: '600', textAlign: 'center', marginBottom: 14 },
   answers: { flexDirection: 'row', gap: 10 },
-  delete: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },
-  deleteText: { fontSize: 16, fontWeight: '600' },
 });

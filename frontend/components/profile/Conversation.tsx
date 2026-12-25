@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -20,7 +19,7 @@ import {
   getErrorMessage,
 } from "../../utils/adminDisplay";
 import type { AdminList } from "../admin/AdminData";
-import { ListStates, webNoOutline } from "../ui/Kit";
+import { Field, ListStates, once, PRESSED } from "../ui/Kit";
 
 type ConversationProps = {
   ticket: AdminList<any>;
@@ -42,7 +41,7 @@ export function Conversation({
   placeholder,
   onSend,
 }: ConversationProps) {
-  const { colors } = useTheme();
+  const { colors, theme } = useTheme();
   const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const [reply, setReply] = useState("");
@@ -51,6 +50,9 @@ export function Conversation({
 
   const messages: any[] = ticket.data?.messages || [];
   const canSend = Boolean(reply.trim()) && !sending;
+  // The same colours as a button that is off.
+  const off = !canSend && !sending;
+  const offFill = theme === "dark" ? colors.surfaceSoft : colors.surfaceStrong;
 
   const send = async () => {
     if (!canSend) return;
@@ -158,20 +160,12 @@ export function Conversation({
             },
           ]}
         >
-          <TextInput
-            style={[
-              styles.input,
-              webNoOutline,
-              {
-                color: colors.text,
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
+          <Field
+            containerStyle={styles.fill}
+            style={[styles.input, webGrow]}
             value={reply}
             onChangeText={setReply}
             placeholder={placeholder}
-            placeholderTextColor={colors.textMuted}
             accessibilityLabel={placeholder}
             multiline
             maxLength={2000}
@@ -179,11 +173,11 @@ export function Conversation({
           <TouchableOpacity
             style={[
               styles.send,
-              { backgroundColor: colors.buttonBackground },
-              !canSend && !sending && styles.sendOff,
+              { backgroundColor: off ? offFill : colors.buttonBackground },
             ]}
-            onPress={send}
+            onPress={once(send)}
             disabled={!canSend}
+            activeOpacity={PRESSED}
             accessibilityRole="button"
             accessibilityLabel="Send message"
             accessibilityState={{ disabled: !canSend, busy: sending }}
@@ -191,7 +185,10 @@ export function Conversation({
             {sending ? (
               <ActivityIndicator size="small" color={colors.buttonText} />
             ) : (
-              <ArrowUp size={22} color={colors.buttonText} />
+              <ArrowUp
+                size={22}
+                color={off ? colors.textMuted : colors.buttonText}
+              />
             )}
           </TouchableOpacity>
         </View>
@@ -199,6 +196,10 @@ export function Conversation({
     </KeyboardAvoidingView>
   );
 }
+
+/** Phones do this by themselves: one line high, taller with a longer text. */
+const webGrow =
+  Platform.OS === "web" ? ({ fieldSizing: "content" } as any) : null;
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
@@ -227,24 +228,18 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
   },
+  // With its border as high as the send button.
   input: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 46,
+    minHeight: 48,
     maxHeight: 130,
-    borderRadius: 23,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-    fontSize: 16,
+    paddingVertical: 13,
+    textAlignVertical: "center",
   },
   send: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 50,
+    height: 50,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  sendOff: { opacity: 0.35 },
 });

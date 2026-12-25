@@ -1,10 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text } from "react-native";
-import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { StyleSheet, Text, View, type ScrollView } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useTheme } from "../../context/ThemeContext";
-import { AdminSheet } from "../../components/admin/AdminSheet";
 import { FormPage } from "../../components/shop/FormPage";
 import { BookingRules, ShopProfile } from "../../components/shop/ShopFields";
 import { useServices } from "../../components/shop/useServices";
@@ -19,6 +18,7 @@ import {
   ListSkeleton,
   Segments,
 } from "../../components/ui/Kit";
+import { Sheet } from "../../components/ui/Sheet";
 import api from "../../services/api";
 import { getErrorMessage } from "../../utils/adminDisplay";
 import { readBookingRules } from "../../utils/input";
@@ -51,6 +51,9 @@ export default function CreateShopScreen() {
   const [tab, setTab] = useState<Tab>("details");
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
+  const scroll = useRef<ScrollView>(null);
+  // Only a shop that surely has none is asked for its first barber.
+  const [hasBarber, setHasBarber] = useState(true);
   const [askLocation, setAskLocation] = useState(false);
   // Asked once; a second try after an error goes straight on.
   const withoutLocation = useRef(false);
@@ -58,7 +61,7 @@ export default function CreateShopScreen() {
   const [draft, setDraft] = useState<keyof typeof DRAFT_TEXT>("none");
 
   const shopForm = useShopForm();
-  const { form, setForm, change } = shopForm;
+  const { form, change, load, keep, dirty } = shopForm;
   const services = useServices(shop, (next) =>
     setShop((current: any) => ({ ...current, ...next })),
   );
@@ -73,12 +76,16 @@ export default function CreateShopScreen() {
     fetchShop();
   }, [user?._id, myShopId]);
 
-  useEffect(() => {
-    const businessName = user?.businessName;
-    if (!shop && businessName) {
-      setForm((current) => ({ ...current, name: current.name || businessName }));
-    }
-  }, [shop, user?.businessName, setForm]);
+  // Also after coming back from adding a barber.
+  useFocusEffect(
+    useCallback(() => {
+      if (!myShopId) return;
+      api
+        .get(`/shops/${myShopId}`)
+        .then((res) => setHasBarber(res.data.barbers?.length > 0))
+        .catch(() => {});
+    }, [myShopId]),
+  );
 
   useEffect(() => {
     if (!draftHydrated) return;
@@ -113,6 +120,8 @@ export default function CreateShopScreen() {
         setDraft("saving");
         await api.put("/admin/application-draft", payload);
         setDraft("saved");
+        // The photo is not part of a draft.
+        keep({ ...form, image: null });
       } catch {
         // Creating the shop works without a saved draft.
         setDraft("none");
@@ -120,19 +129,7 @@ export default function CreateShopScreen() {
     }, 900);
 
     return () => clearTimeout(timer);
-  }, [
-    draftHydrated,
-    shop,
-    form.name,
-    form.address,
-    form.coords,
-    form.type,
-    form.bufferTime,
-    form.minNotice,
-    form.maxNotice,
-    form.autoApprove,
-    myShopId,
-  ]);
+  }, [draftHydrated, shop, form, keep, myShopId]);
 
   const fetchShop = async () => {
     setLoadFailed(false);
@@ -140,33 +137,32 @@ export default function CreateShopScreen() {
       if (myShopId) {
         const res = await api.get(`/shops/${myShopId}`);
         setShop(res.data.shop);
-        setForm(shopToForm(res.data.shop));
+        load(shopToForm(res.data.shop));
         return;
       }
 
       const res = await api.get("/admin/application-draft");
       const saved = res.data?.draft || {};
       const defaults = res.data?.defaults || {};
-      setForm((current) => ({
-        ...current,
+      load({
+        ...form,
         name:
-          current.name ||
           saved.shopName ||
           saved.businessName ||
           defaults.businessName ||
           user?.businessName ||
           "",
-        address: saved.address || current.address,
+        address: saved.address || form.address,
         coords:
           saved.coordinates?.lat && saved.coordinates?.lng
             ? { lat: saved.coordinates.lat, lng: saved.coordinates.lng }
-            : current.coords,
-        type: saved.shopType || current.type,
-        bufferTime: String(saved.bufferTime ?? current.bufferTime),
-        minNotice: String(saved.minBookingNotice ?? current.minNotice),
-        maxNotice: String(saved.maxBookingNotice ?? current.maxNotice),
-        autoApprove: saved.autoApproveBookings ?? current.autoApprove,
-      }));
+            : form.coords,
+        type: saved.shopType || form.type,
+        bufferTime: String(saved.bufferTime ?? form.bufferTime),
+        minNotice: String(saved.minBookingNotice ?? form.minNotice),
+        maxNotice: String(saved.maxBookingNotice ?? form.maxNotice),
+        autoApprove: saved.autoApproveBookings ?? form.autoApprove,
+      });
       // Only now: saving before this would replace the draft with an empty form.
       setDraftHydrated(true);
     } catch (e) {
@@ -184,8 +180,11 @@ export default function CreateShopScreen() {
 
   const submit = () => {
     setTried(true);
-    const problem = errors.name || errors.address;
-    if (problem) return showToast(problem, "error");
+    if (errors.name || errors.address) {
+      setTab("details");
+      scroll.current?.scrollTo({ y: 0 });
+      return;
+    }
     if (!shop && !form.coords && !withoutLocation.current) {
       setAskLocation(true);
       return;
@@ -211,19 +210,22 @@ export default function CreateShopScreen() {
       if (shop?._id) {
         const res = await api.put(`/shops/${shop._id}`, formData, asForm);
         setShop(res.data);
-        change({
+        const kept = {
           bufferTime: String(rules.bufferTime),
           minNotice: String(rules.minBookingNotice),
           maxNotice: String(rules.maxBookingNotice),
           // The photo has its own address now and is not sent again.
           image: res.data.image || form.image,
-        });
+        };
+        change(kept);
+        keep({ ...form, ...kept });
         showToast("Shop details updated", "success");
       } else {
         formData.append("name", form.name);
         const res = await api.post("/shops", formData, asForm);
         const newShop = res.data;
         setShop(newShop);
+        keep(form);
 
         if (user && token) {
           login(token, {
@@ -281,12 +283,30 @@ export default function CreateShopScreen() {
       <FormPage
         title={title}
         onBack={() => router.back()}
+        dirty={dirty}
+        scroll={scroll}
         top={
           shop ? <Segments items={TABS} value={tab} onChange={setTab} /> : null
         }
         footer={
           shop && tab === "services" ? (
-            <Button label="Add service" onPress={services.add} />
+            hasBarber || !shop.services?.length ? (
+              <Button label="Add service" onPress={services.add} />
+            ) : (
+              <View style={styles.next}>
+                <Button
+                  label="Add service"
+                  kind="plain"
+                  onPress={services.add}
+                  style={styles.nextButton}
+                />
+                <Button
+                  label="Next: add a barber"
+                  onPress={() => router.push("/salon/manage-barber" as any)}
+                  style={styles.nextButton}
+                />
+              </View>
+            )
           ) : (
             <Button
               label={shop ? "Save changes" : "Create shop"}
@@ -312,11 +332,12 @@ export default function CreateShopScreen() {
         )}
       </FormPage>
       {services.sheet}
-      <AdminSheet
+      <Sheet
         visible={askLocation}
         title="Create without a location?"
         text="Customers searching nearby will not find your shop. Tap Use GPS location at the shop to add it, now or later."
-        confirmLabel="Go on"
+        cancelLabel="Back"
+        confirmLabel="Create anyway"
         onConfirm={() => {
           withoutLocation.current = true;
           setAskLocation(false);
@@ -329,5 +350,7 @@ export default function CreateShopScreen() {
 }
 
 const styles = StyleSheet.create({
+  next: { flexDirection: "row", gap: 10 },
+  nextButton: { flexGrow: 1, flexShrink: 1, paddingHorizontal: 8 },
   draft: { fontSize: 14, marginHorizontal: 20, marginBottom: 14 },
 });

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
 import { getErrorMessage } from "../../utils/adminDisplay";
+import { NotLoaded } from "../ui/NotLoaded";
 import { Chip, Field } from "../ui/Kit";
 import { Sheet } from "../ui/Sheet";
 
@@ -32,13 +33,16 @@ export function PartnerSheet({ visible, onClose }: Props) {
   const [draftFailed, setDraftFailed] = useState(false);
   const [draftTry, setDraftTry] = useState(0);
   const [error, setError] = useState("");
+  const [showErrors, setShowErrors] = useState(false);
   // The draft as the server has it, so only changes are sent.
   const savedDraft = useRef<Record<string, string>>({});
   // Once something is typed, loaded values no longer replace it.
   const formEdited = useRef(false);
 
   useEffect(() => {
-    if (visible) setError("");
+    if (!visible) return;
+    setError("");
+    setShowErrors(false);
   }, [visible]);
 
   useEffect(() => {
@@ -162,16 +166,10 @@ export function PartnerSheet({ visible, onClose }: Props) {
     const cleanBusinessName = bizName.trim();
     const cleanOwnerName = ownerName.trim();
 
-    if (!cleanBusinessName || !cleanOwnerName) {
-      setError("Please enter your name and the shop name.");
-      return;
-    }
-    if (!bizAddress.trim()) {
-      setError("Please enter the address of your shop.");
-      return;
-    }
-    if (isSubmitting) return;
+    setShowErrors(true);
     setError("");
+    if (!cleanBusinessName || !cleanOwnerName || !bizAddress.trim()) return;
+    if (isSubmitting) return;
     setIsSubmitting(true);
     try {
       // The address and type reach the review through the draft.
@@ -205,6 +203,9 @@ export function PartnerSheet({ visible, onClose }: Props) {
     set(value);
   };
 
+  const missing = (value: string, text: string) =>
+    showErrors && !value.trim() ? text : undefined;
+
   return (
     <Sheet
       visible={visible}
@@ -217,33 +218,32 @@ export function PartnerSheet({ visible, onClose }: Props) {
       onClose={onClose}
     >
       {draftFailed ? (
-        <TouchableOpacity
-          style={styles.retry}
-          onPress={() => setDraftTry((n) => n + 1)}
-          accessibilityRole="button"
-        >
-          <Text style={[styles.retryText, { color: colors.statusWarning }]}>
-            Your saved details did not load. Tap to try again.
-          </Text>
-        </TouchableOpacity>
+        <NotLoaded
+          text="Your saved details did not load."
+          kind="outline"
+          onRetry={() => setDraftTry((n) => n + 1)}
+        />
       ) : null}
       <Field
         label="Your name"
         value={ownerName}
         onChangeText={edit(setOwnerName)}
-        placeholder="Full name"
+        error={missing(ownerName, "Please enter your name")}
+        placeholder="Your full name"
         autoComplete="name"
       />
       <Field
         label="Shop name"
         value={bizName}
         onChangeText={edit(setBizName)}
+        error={missing(bizName, "Please enter the shop name")}
         placeholder="As it is on your sign"
       />
       <Field
         label="Shop address"
         value={bizAddress}
         onChangeText={edit(setBizAddress)}
+        error={missing(bizAddress, "Please enter the shop address")}
         placeholder="Street, area and city"
         maxLength={300}
         multiline
@@ -273,10 +273,8 @@ export function PartnerSheet({ visible, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  retry: { minHeight: 44, justifyContent: "center" },
-  retryText: { fontSize: 14, fontWeight: "600" },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 8 },
   chips: { flexDirection: "row", gap: 8 },
-  chip: { flex: 1, minHeight: 44, borderRadius: 22, paddingHorizontal: 8 },
+  chip: { flex: 1, paddingHorizontal: 8 },
   saved: { fontSize: 13, lineHeight: 18, marginTop: 14 },
 });

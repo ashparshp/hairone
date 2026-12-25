@@ -1,18 +1,14 @@
 import React, { useEffect, useState } from "react";
-import {
-  Platform,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import DateTimePicker from "@react-native-community/datetimepicker";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import api from "../../services/api";
 import { formatBookingDay } from "../../utils/bookingDisplay";
-import { formatLocalDate, getIndiaDay } from "../../utils/date";
+import { getIndiaDay, indiaMoment } from "../../utils/date";
 import { parsePrice, parseWhole } from "../../utils/input";
+import { MonthPicker } from "../shop/MonthPicker";
+import { readTime, typeTime } from "../shop/time";
 import { Button, Chip, Field, Segments } from "../ui/Kit";
+import { NotLoaded } from "../ui/NotLoaded";
 import { OwnerSheet } from "./OwnerSheet";
 
 type AddSlotSheetProps = {
@@ -23,6 +19,16 @@ type AddSlotSheetProps = {
   onReloadBarbers: () => void;
   onAdded: (kind: "walk-in" | "blocked") => void;
   onClose: () => void;
+};
+
+const FIVE_MINUTES = 5 * 60 * 1000;
+
+/** The time in India, down to five minutes: "14:35" at 14:38. */
+const getTimeNow = () => {
+  const sinceMidnight = Date.now() - indiaMoment(getIndiaDay(), "00:00");
+  return new Date(sinceMidnight - (sinceMidnight % FIVE_MINUTES))
+    .toISOString()
+    .slice(11, 16);
 };
 
 /** A customer without the app, or time that nobody can book. */
@@ -38,19 +44,28 @@ export function AddSlotSheet({
   const [kind, setKind] = useState<"walk-in" | "blocked">("walk-in");
   const [date, setDate] = useState(() => getIndiaDay());
   const [picking, setPicking] = useState(false);
-  const [time, setTime] = useState("");
+  // null until the owner types one.
+  const [typedTime, setTypedTime] = useState<string | null>(null);
   const [duration, setDuration] = useState("30");
   const [price, setPrice] = useState("");
   const [pickedBarber, setPickedBarber] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  // What is wrong with a field is shown at the field.
+  const [wrong, setWrong] = useState<{
+    time?: string;
+    duration?: string;
+    price?: string;
+  }>({});
 
   useEffect(() => {
     if (!visible) return;
     setDate(getIndiaDay());
     setPicking(false);
+    setTypedTime(null);
     setError("");
+    setWrong({});
   }, [visible]);
 
   const team = barbers || [];
@@ -61,39 +76,45 @@ export function AddSlotSheet({
   const today = getIndiaDay();
   const tomorrow = getIndiaDay(1);
   const otherDay = date !== today && date !== tomorrow;
+  // A walk-in is usually standing in the salon.
+  const time = typedTime ?? (isWalkIn && date === today ? getTimeNow() : "");
+
+  const chooseDay = (day: string) => {
+    setDate(day);
+    setPicking(false);
+  };
 
   const save = async () => {
-    const minutes = parseWhole(duration);
-    if (!time || !(minutes > 0)) {
-      setError("Enter a time and a duration in minutes");
-      return;
-    }
-    if (barbers && !barbers.length) {
-      setError("Add a barber first");
-      return;
-    }
-    const amount = isWalkIn ? parsePrice(price) : 0;
-    if (Number.isNaN(amount)) {
-      setError("Enter the price of the visit");
-      return;
-    }
     if (saving) return;
-
+    const startTime = readTime(time);
+    const minutes = parseWhole(duration);
+    const amount = isWalkIn ? parsePrice(price) : 0;
+    const problems = {
+      time: startTime ? undefined : "Enter a time like 14:30",
+      duration: minutes > 0 ? undefined : "Enter the minutes",
+      price: Number.isNaN(amount) ? "Enter the price of the visit" : undefined,
+    };
+    setWrong(problems);
     setError("");
+    if (Object.values(problems).some(Boolean)) return;
+    if (!barberId) {
+      setError(barbers ? "Add a barber first" : "Your team is not loaded yet");
+      return;
+    }
+
     setSaving(true);
     try {
       await api.post("/bookings", {
         shopId,
         barberId,
         date,
-        startTime: time,
+        startTime,
         totalDuration: minutes,
         type: kind,
         serviceNames: [isWalkIn ? "Walk-in Customer" : "Blocked Slot"],
         totalPrice: amount,
         notes,
       });
-      setTime("");
       setNotes("");
       setPrice("");
       onAdded(kind);
@@ -132,6 +153,7 @@ export function AddSlotSheet({
           onChange={(next) => {
             setKind(next);
             setError("");
+            setWrong({});
           }}
         />
       </View>
@@ -143,31 +165,31 @@ export function AddSlotSheet({
             <Chip
               label="Today"
               active={date === today}
-              onPress={() => setDate(today)}
+              onPress={() => chooseDay(today)}
+              style={styles.day}
             />
             <Chip
               label="Tomorrow"
               active={date === tomorrow}
-              onPress={() => setDate(tomorrow)}
+              onPress={() => chooseDay(tomorrow)}
+              style={styles.day}
             />
             <Chip
               label={otherDay ? formatBookingDay(date) : "Other day"}
               active={otherDay}
-              onPress={() => setPicking(true)}
+              onPress={() => setPicking(!picking)}
+              style={styles.day}
             />
           </View>
           {picking ? (
-            <DateTimePicker
-              value={new Date(`${date}T12:00:00`)}
-              mode="date"
-              display="default"
-              onChange={(event, picked) => {
-                setPicking(Platform.OS === "ios");
-                if (event.type !== "dismissed" && picked) {
-                  setDate(formatLocalDate(picked));
-                }
-              }}
-            />
+            <View style={styles.picker}>
+              {/* A walk-in from yesterday may still have to be added. */}
+              <MonthPicker
+                value={date}
+                onChange={chooseDay}
+                allowPast={isWalkIn}
+              />
+            </View>
           ) : null}
         </View>
 
@@ -175,16 +197,29 @@ export function AddSlotSheet({
           <Field
             label={isWalkIn ? "Start time" : "From"}
             value={time}
-            onChangeText={setTime}
+            onChangeText={(text) => {
+              setTypedTime(typeTime(text));
+              setWrong({ ...wrong, time: undefined });
+            }}
+            onBlur={() => {
+              if (typedTime) setTypedTime(readTime(typedTime) ?? typedTime);
+            }}
             placeholder="14:30"
+            keyboardType="number-pad"
+            selectTextOnFocus
+            error={wrong.time}
             containerStyle={styles.half}
           />
           <Field
             label="Minutes"
             value={duration}
-            onChangeText={setDuration}
+            onChangeText={(text) => {
+              setDuration(text);
+              setWrong({ ...wrong, duration: undefined });
+            }}
             placeholder="30"
-            keyboardType="numeric"
+            keyboardType="number-pad"
+            error={wrong.duration}
             containerStyle={styles.half}
           />
         </View>
@@ -193,15 +228,14 @@ export function AddSlotSheet({
           <View>
             {label("Barber")}
             {!barbers ? (
-              <TouchableOpacity
-                style={styles.reload}
-                onPress={onReloadBarbers}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.body, { color: colors.textMuted }]}>
-                  Your team is not loaded yet. Tap to try again.
-                </Text>
-              </TouchableOpacity>
+              <NotLoaded
+                text="Your team is not loaded yet."
+                kind="outline"
+                onRetry={() => {
+                  setError("");
+                  onReloadBarbers();
+                }}
+              />
             ) : !team.length ? (
               <Text style={[styles.body, { color: colors.textMuted }]}>
                 No barbers yet. Add one under My Shop first.
@@ -226,7 +260,11 @@ export function AddSlotSheet({
           <Field
             label="Price"
             value={price}
-            onChangeText={setPrice}
+            onChangeText={(text) => {
+              setPrice(text);
+              setWrong({ ...wrong, price: undefined });
+            }}
+            error={wrong.price}
             placeholder="250"
             keyboardType="decimal-pad"
             left={<Text style={[styles.rupee, { color: colors.text }]}>₹</Text>}
@@ -248,11 +286,13 @@ const styles = StyleSheet.create({
   kind: { marginTop: 8 },
   form: { paddingHorizontal: 20, gap: 18, paddingBottom: 2 },
   label: { fontSize: 14, fontWeight: "600", marginBottom: 8 },
-  body: { fontSize: 14, lineHeight: 20 },
+  body: { flexShrink: 1, fontSize: 14, lineHeight: 20 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // All three in one line, also on a small phone.
+  day: { flexGrow: 1, paddingHorizontal: 8 },
   barber: { maxWidth: "100%" },
   pair: { flexDirection: "row", gap: 12 },
   half: { flex: 1 },
-  reload: { minHeight: 44, justifyContent: "center" },
+  picker: { marginTop: 12 },
   rupee: { fontSize: 16 },
 });

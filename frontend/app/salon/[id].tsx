@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, BackHandler, Linking } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, BackHandler, Linking } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
 import { useBooking } from '../../context/BookingContext';
 import { useToast } from '../../context/ToastContext';
 import { useTheme } from '../../context/ThemeContext'; 
-import { SlideInView } from '../../components/AnimatedViews'; 
+import { FadeInView, RiseInView, SlideInView } from '../../components/AnimatedViews';
 import { BookingDayRow } from '../../components/BookingDayRow';
 import { BookingTimeGrid } from '../../components/BookingTimeGrid';
 import { RemoteImage } from '../../components/RemoteImage';
 import { ShopDetailTabSkeleton } from '../../components/ShopDetailSkeleton';
-import { AppSwitch, Empty, Failed, Group, Header, InfoRow, Row, Section, Segments } from '../../components/ui/Kit';
+import { AppSwitch, BottomBar, Button, Empty, Failed, Group, Header, IconButton, InfoRow, once, PRESSED, Row, Section, Segments } from '../../components/ui/Kit';
 import { BarberChips } from '../../components/booking/BarberChips';
 import { ComboCard, ServiceRow } from '../../components/booking/MenuItem';
 import { PayOption } from '../../components/booking/PayOption';
@@ -31,15 +31,19 @@ import {
 import { toggleFavoriteShop } from '../../services/favorites';
 import { Banknote, CreditCard, Image as ImageIcon, MessageSquare, Package, Scissors, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { indiaToday, listDays } from '../../utils/date';
+import { indiaToday } from '../../utils/date';
+import { formatDuration } from '../../utils/duration';
 import { formatBookingDay } from '../../utils/bookingDisplay';
+import { done } from '../../utils/haptics';
 import { formatMoney } from '../../utils/money';
-import { isTimeStillOpen } from '../../utils/shop';
+import { isTimeStillOpen, listBookingDays } from '../../utils/shop';
 import { getBookingId } from '../../utils/ticket';
 import { matchRebookServices, parseRebookParam } from '../../utils/rebook';
 import { getStableImageKey, peekShopCover, rememberShopCover } from '../../utils/shopImageCache';
 
 const NOT_CONFIRMED = 'We are confirming your payment. Please do not pay again. Check Bookings in a minute: money you paid becomes a booking or account credit.';
+
+const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const roundMoney = (n: number) => Math.round(n * 100) / 100;
 
@@ -90,6 +94,9 @@ export default function ShopDetailsScreen() {
 
   // --- WIZARD STATE ---
   const [step, setStep] = useState(1); 
+  // A step comes in from the right, and from the left on the way back.
+  const [move, setMove] = useState<{ step: number; from: 'left' | 'right' | 'none' }>({ step, from: 'none' });
+  if (move.step !== step) setMove({ step, from: step < move.step ? 'left' : 'right' });
   const [selectedServices, setSelectedServices] = useState<any[]>([]); 
   const [selectedBarberId, setSelectedBarberId] = useState<string>('any'); 
   const [pickedDay, setPickedDay] = useState(() => indiaToday(Date.now()));
@@ -314,7 +321,16 @@ export default function ShopDetailsScreen() {
   const cashAllowed = cashLimitsError || cashLimits.remaining > 0;
   const canPay = !requiresPayment || cashAllowed || config.onlinePaymentsEnabled;
   const usesPrepaid = walletCreditPreview > 0 || (requiresPayment && paymentMethod === 'online');
-  const serviceSummary = selectedServices.length === 1 ? selectedServices[0].name : `${selectedServices.length} services`;
+  const comboCount = selectedServices.filter(s => s.type === 'combo').length;
+  const serviceCount = selectedServices.length - comboCount;
+  const pickedCount = [
+    comboCount > 0 && countOf(comboCount, 'combo'),
+    serviceCount > 0 && countOf(serviceCount, 'service'),
+  ].filter(Boolean).join(', ');
+  const serviceSummary = selectedServices.length === 1 ? selectedServices[0].name : pickedCount;
+  const notice = payNotice || (step === 3 && !canPay
+    ? `You have used all ${cashLimits.limit} cash bookings this month. Paying online is coming soon.`
+    : null);
 
   const slotsSeq = useRef(0);
   const fetchSlots = async () => {
@@ -366,6 +382,7 @@ export default function ShopDetailsScreen() {
   };
 
   const showBooking = (bookingId: string | null) => {
+    done();
     if (fetchBookings) fetchBookings();
     if (bookingId) {
       router.replace({ pathname: "/salon/success", params: { bookingId } } as any);
@@ -569,6 +586,13 @@ export default function ShopDetailsScreen() {
         showBooking(confirmedBookingId);
     } catch (e: any) {
         if (__DEV__) console.log("Booking Error:", e);
+        // Nothing is paid yet when an error ends up here, so a conflict only means the time is gone.
+        if (e.response?.status === 409) {
+            setSelectedTime(null);
+            setStep(2);
+            showToast("That time was just taken. Please choose another.", "error");
+            return;
+        }
         showToast(
           e.response?.data?.message ||
             (e.response ? "Something went wrong. Please try again." : "Could not reach HairOne. Please check your internet and try again."),
@@ -589,6 +613,28 @@ export default function ShopDetailsScreen() {
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`)
       .catch(() => showToast("Could not open the map", "error"));
   };
+
+  // Another barber or day has other times, so it starts at the earliest again.
+  const startAtEarliest = () => {
+    setBookingType('earliest');
+    setSelectedTime(null);
+  };
+  const chooseBarber = (barberId: string) => {
+    if (barberId === selectedBarberId) return;
+    setSelectedBarberId(barberId);
+    startAtEarliest();
+  };
+  const chooseDay = (day: string) => {
+    if (day === selectedDay) return;
+    setPickedDay(day);
+    startAtEarliest();
+  };
+  const chooseTime = (time: string) => {
+    setBookingType('schedule');
+    setSelectedTime(time);
+  };
+
+  const days = listBookingDays(shop, currentTime.getTime());
 
   const isPicked = (item: any) => selectedServices.some(s => s._id === item._id);
 
@@ -659,7 +705,8 @@ export default function ShopDetailsScreen() {
           <TouchableOpacity
             key={photo}
             style={styles.photo}
-            onPress={() => setViewingImage(photo)}
+            onPress={once(() => setViewingImage(photo))}
+            activeOpacity={PRESSED}
             accessibilityRole="imagebutton"
             accessibilityLabel={`Photo ${index + 1} of ${photos.length}`}
           >
@@ -672,23 +719,32 @@ export default function ShopDetailsScreen() {
 
   const renderTimes = () => {
     if (loadingSlots) return <TimesLoading />;
-    if (slotsFailed) return <TimeNote text="The free times did not load." onRetry={fetchSlots} />;
+    if (slotsFailed) return <TimeNote text="The free times did not load." action="Try again" onAction={fetchSlots} />;
     const freeTimes = slots.filter(isSlotValid);
     if (freeTimes.length === 0) {
       const canAskAnyone = selectedBarberId !== 'any' && barbers.length > 1;
-      return <TimeNote text={`There is no free time on this day. Please try another day${canAskAnyone ? ' or anyone' : ''}.`} />;
-    }
-    if (bookingType === 'earliest') {
+      const nextDay = days[days.indexOf(selectedDay) + 1];
       return (
-        <EarliestTime
-          when={`${formatBookingDay(selectedDay)}, ${freeTimes[0]}`}
-          note={shop?.blockCustomBookings
-            ? 'This salon gives the earliest free time of the day.'
-            : 'The earliest free time on this day'}
+        <TimeNote
+          text={`There is no free time on this day. Please try another day${canAskAnyone ? ' or anyone' : ''}.`}
+          action={nextDay && `See ${formatBookingDay(nextDay)}`}
+          onAction={() => chooseDay(nextDay)}
         />
       );
     }
-    return <BookingTimeGrid times={freeTimes} selected={selectedTime} onSelect={setSelectedTime} />;
+    if (shop?.blockCustomBookings) {
+      return (
+        <EarliestTime
+          when={`${formatBookingDay(selectedDay)}, ${freeTimes[0]}`}
+          note="This salon gives the earliest free time of the day."
+        />
+      );
+    }
+    return (
+      <FadeInView>
+        <BookingTimeGrid times={freeTimes} selected={selectedTime} onSelect={chooseTime} />
+      </FadeInView>
+    );
   };
 
   return (
@@ -707,11 +763,11 @@ export default function ShopDetailsScreen() {
           shopId={String(id)}
           shop={shop}
           isSaved={Boolean(isFav)}
-          onBack={() => router.back()}
+          onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home' as any))}
           onToggleSaved={toggleFavorite}
           onOpenMap={openMap}
         />
-        <SlideInView key="step1" from="right" style={{flex: 1}}>
+        <SlideInView key="step1" from={move.from} style={{flex: 1}}>
           <View style={styles.tabs}>
             <Segments items={[...TABS]} value={activeTab} onChange={setActiveTab} />
           </View>
@@ -720,7 +776,7 @@ export default function ShopDetailsScreen() {
             style={{flex: 1}}
             contentContainerStyle={{paddingBottom: (selectedServices.length > 0 ? footerHeight : insets.bottom) + 24}}
           >
-            {renderTab()}
+            <FadeInView key={String(detailsLoading)}>{renderTab()}</FadeInView>
           </ScrollView>
         </SlideInView>
         </>
@@ -728,34 +784,28 @@ export default function ShopDetailsScreen() {
 
       {/* --- STEP 2: BARBER & SLOT --- */}
       {step === 2 && (
-        <SlideInView key="step2" from="right" style={{flex: 1}}>
+        <SlideInView key="step2" from={move.from} style={{flex: 1}}>
         <ScrollView style={{flex: 1}} contentContainerStyle={{paddingBottom: footerHeight + 24}}>
             <View style={styles.firstSection}><Section title="Barber" /></View>
             <BarberChips
                 options={[{ id: 'any', name: 'Anyone' }, ...barbers.map((b: any) => ({ id: b._id, name: b.name }))]}
                 selected={selectedBarberId}
-                onSelect={(barberId) => { setSelectedBarberId(barberId); setSelectedTime(null); }}
+                onSelect={chooseBarber}
             />
 
             <Section title="Day" right={formatBookingDay(selectedDay)} />
             <BookingDayRow
-                days={listDays(today, 7)}
+                days={days}
                 selected={selectedDay}
-                onSelect={(day) => { setPickedDay(day); setSelectedTime(null); }}
+                onSelect={chooseDay}
             />
 
-            <Section title="Time" />
-            {!shop?.blockCustomBookings && (
-                <Segments
-                    items={[{ key: 'earliest', label: 'Earliest' }, { key: 'schedule', label: 'Pick a time' }]}
-                    value={bookingType}
-                    onChange={(type) => {
-                        if (type === bookingType) return;
-                        setBookingType(type);
-                        if (type === 'schedule') setSelectedTime(null);
-                    }}
-                />
-            )}
+            <Section
+                title="Time"
+                right={selectedTime && bookingType === 'earliest' && !shop?.blockCustomBookings
+                  ? `${selectedTime} is the earliest`
+                  : undefined}
+            />
             {renderTimes()}
         </ScrollView>
         </SlideInView>
@@ -763,9 +813,16 @@ export default function ShopDetailsScreen() {
 
       {/* --- STEP 3: SUMMARY & PAYMENT --- */}
       {step === 3 && (
-         <SlideInView key="step3" from="right" style={{flex: 1}}>
+         <SlideInView key="step3" from={move.from} style={{flex: 1}}>
          <ScrollView style={{flex: 1}} contentContainerStyle={{paddingBottom: footerHeight + 24}}>
-            <View style={styles.firstSection}><Section title="Your visit" /></View>
+            <View style={styles.firstSection}>
+                <Section
+                    title="Your visit"
+                    action={isSubmitting ? undefined : 'Change'}
+                    actionLabel="Change the day, time or barber"
+                    onAction={() => setStep(2)}
+                />
+            </View>
             <Group>
                 <InfoRow label="Salon" value={shop?.name || ''} />
                 <InfoRow label="Time" value={`${formatBookingDay(selectedDay)}, ${selectedTime}`} />
@@ -804,7 +861,7 @@ export default function ShopDetailsScreen() {
                 )}
                 <InfoRow
                     strong
-                    label={!requiresPayment ? 'Total' : paymentMethod === 'cash' ? 'Pay at the salon' : 'Pay now'}
+                    label={!requiresPayment || !canPay ? 'Total' : paymentMethod === 'cash' ? 'Pay at the salon' : 'Pay now'}
                     value={formatMoney(amountDuePreview)}
                 />
             </Group>
@@ -854,38 +911,39 @@ export default function ShopDetailsScreen() {
       )}
 
       {selectedServices.length > 0 && (
-          <View
-            style={[styles.footer, {backgroundColor: colors.card, borderColor: colors.border, paddingBottom: Math.max(insets.bottom, 16) + 4}]}
-            onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
-          >
-             {payNotice && (
+          <RiseInView style={styles.footer}>
+          <BottomBar onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}>
+             {notice && (
                 <Text style={[styles.payNotice, {color: colors.text, backgroundColor: colors.surfaceSoft}]} accessibilityLiveRegion="polite">
-                    {payNotice}
+                    {notice}
                 </Text>
              )}
              {step < 3 ? (
                 <View style={styles.footerRow}>
                     <View style={{flex: 1}}>
-                        <Text style={[styles.footerPrice, {color: colors.text}]}>{formatMoney(discountedTotal)}</Text>
-                        <Text style={[styles.footerSub, {color: colors.textMuted}]} numberOfLines={1}>
-                            {selectedServices.length} {selectedServices.length === 1 ? 'service' : 'services'} · {calculateDuration()} min
+                        <Text style={step === 1 ? [styles.footerPrice, {color: colors.text}] : [styles.footerTitle, {color: colors.text}]}>
+                            {step === 1
+                              ? formatMoney(discountedTotal)
+                              : selectedTime
+                                ? `${formatBookingDay(selectedDay)}, ${selectedTime}`
+                                : loadingSlots ? formatBookingDay(selectedDay) : 'Choose a time'}
+                        </Text>
+                        <Text style={[styles.footerSub, {color: colors.textMuted}]} numberOfLines={2}>
+                            {`${step === 1 ? pickedCount : formatMoney(discountedTotal)} · ${formatDuration(calculateDuration())}`}
                         </Text>
                     </View>
-                    <TouchableOpacity
-                      style={[styles.nextBtn, {backgroundColor: colors.buttonBackground}, (step === 2 && (!selectedTime || loadingSlots)) && {opacity: 0.4}]}
+                    <Button
+                      label="Continue"
                       disabled={step === 2 && (!selectedTime || loadingSlots)}
                       onPress={() => {
                         if (payNotice !== NOT_CONFIRMED) setPayNotice(null);
                         setStep(step + 1);
                       }}
-                      accessibilityRole="button"
-                    >
-                        <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>Continue</Text>
-                    </TouchableOpacity>
+                    />
                 </View>
              ) : (
                 <>
-                    <View style={[styles.footerRow, {marginBottom: 14}]}>
+                    <View style={styles.footerRow}>
                         <View style={{flex: 1}}>
                             <Text style={[styles.footerTitle, {color: colors.text}]} numberOfLines={1}>
                                 {formatBookingDay(selectedDay)}, {selectedTime}
@@ -895,42 +953,35 @@ export default function ShopDetailsScreen() {
                         <View style={{alignItems: 'flex-end'}}>
                             <Text style={[styles.footerTitle, {color: colors.text}]}>{formatMoney(amountDuePreview)}</Text>
                             <Text style={[styles.footerSub, {color: colors.textMuted}]}>
-                                {!requiresPayment ? 'Paid with credit' : paymentMethod === 'online' ? 'Pay now' : 'Pay at the salon'}
+                                {!requiresPayment ? 'Paid with credit' : !canPay ? 'Total' : paymentMethod === 'online' ? 'Pay now' : 'Pay at the salon'}
                             </Text>
                         </View>
                     </View>
-                    <TouchableOpacity
-                      style={[styles.confirmBtn, {backgroundColor: colors.buttonBackground, opacity: !canPay ? 0.4 : isSubmitting ? 0.7 : 1}]}
+                    <Button
+                      label={canPay && requiresPayment && paymentMethod === 'online' ? payNotice === NOT_CONFIRMED ? 'Check payment again' : `Pay ${formatMoney(amountDuePreview)} and book` : 'Confirm booking'}
                       onPress={handleBook}
-                      disabled={isSubmitting || !canPay}
-                      activeOpacity={0.85}
-                      accessibilityRole="button"
-                    >
-                        {isSubmitting
-                          ? <ActivityIndicator color={colors.buttonText}/>
-                          : <Text style={[styles.nextBtnText, {color: colors.buttonText}]}>
-                              {!canPay ? 'Monthly limit reached' : requiresPayment && paymentMethod === 'online' ? payNotice === NOT_CONFIRMED ? 'Check payment again' : `Pay ${formatMoney(amountDuePreview)} and book` : 'Confirm booking'}
-                            </Text>}
-                    </TouchableOpacity>
+                      disabled={!canPay}
+                      busy={isSubmitting}
+                    />
                 </>
              )}
-          </View>
+          </BottomBar>
+          </RiseInView>
       )}
 
       {/* FULL SCREEN IMAGE VIEWER */}
       {viewingImage && (
-        <View style={styles.fullScreenViewer}>
-             <TouchableOpacity style={styles.viewerCloseArea} onPress={() => setViewingImage(null)} accessibilityLabel="Close photo" />
+        <SlideInView from="none" duration={180} style={styles.fullScreenViewer}>
+             <TouchableOpacity style={styles.viewerCloseArea} onPress={once(() => setViewingImage(null))} accessibilityLabel="Close photo" />
              <RemoteImage uri={viewingImage} style={styles.viewerImage} resizeMode="contain" />
-             <TouchableOpacity
-               style={[styles.viewerCloseBtn, { top: insets.top + 8 }]}
+             <IconButton
+               icon={X}
+               label="Close"
+               look="photo"
                onPress={() => setViewingImage(null)}
-               accessibilityRole="button"
-               accessibilityLabel="Close"
-             >
-                 <X size={24} color="white" />
-             </TouchableOpacity>
-        </View>
+               style={[styles.viewerCloseBtn, { top: insets.top + 8 }]}
+             />
+        </SlideInView>
       )}
 
     </View>
@@ -945,18 +996,15 @@ const styles = StyleSheet.create({
   // Right under the header the usual space above a section is too much.
   firstSection: { marginTop: -12 },
   policy: { fontSize: 13, lineHeight: 19, marginTop: 16, paddingHorizontal: 24 },
-  payNotice: { fontSize: 13, lineHeight: 18, padding: 12, borderRadius: 12, overflow: 'hidden', marginBottom: 14 },
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 20, paddingTop: 18, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderBottomWidth: 0 },
+  payNotice: { fontSize: 13, lineHeight: 18, padding: 12, borderRadius: 12, overflow: 'hidden' },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   footerRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   footerPrice: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
   footerTitle: { fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
   footerSub: { fontSize: 13, marginTop: 2 },
-  nextBtn: { minHeight: 50, paddingHorizontal: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  confirmBtn: { minHeight: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  nextBtnText: { fontWeight: '700', fontSize: 16 },
 
   fullScreenViewer: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.96)', justifyContent: 'center', alignItems: 'center', zIndex: 100 },
   viewerCloseArea: { ...StyleSheet.absoluteFillObject },
   viewerImage: { width: '100%', height: '80%', backgroundColor: 'transparent', pointerEvents: 'none' },
-  viewerCloseBtn: { position: 'absolute', right: 16, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  viewerCloseBtn: { position: 'absolute', right: 20 },
 });
