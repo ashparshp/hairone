@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { View, Image, Text, StyleSheet, ViewStyle } from "react-native";
+import { User } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 
 interface UserAvatarProps {
@@ -28,8 +29,7 @@ export function UserAvatar({
   borderColor,
   style,
 }: UserAvatarProps) {
-  const { colors, theme } = useTheme();
-  const isDark = theme === "dark";
+  const { colors } = useTheme();
   const radius = borderRadius ?? size / 2;
   const trimmedName = name?.trim() || "";
   const initials = getInitials(trimmedName);
@@ -49,7 +49,7 @@ export function UserAvatar({
           borderRadius: radius,
           borderWidth,
           borderColor,
-          backgroundColor: isDark ? "#334155" : "#e2e8f0",
+          backgroundColor: colors.surfaceStrong,
         },
         style,
       ]}
@@ -60,18 +60,17 @@ export function UserAvatar({
           style={{ width: size, height: size, borderRadius: radius }}
           onError={() => setFailed(true)}
         />
-      ) : (
+      ) : initials ? (
         <Text
           style={[
             styles.initials,
-            {
-              color: colors.textMuted,
-              fontSize: size * (initials ? 0.34 : 0.28),
-            },
+            { color: colors.textMuted, fontSize: size * 0.34 },
           ]}
         >
-          {initials || "?"}
+          {initials}
         </Text>
+      ) : (
+        <User size={size * 0.45} color={colors.textMuted} />
       )}
     </View>
   );

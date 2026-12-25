@@ -4,7 +4,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -30,6 +29,7 @@ import {
   AdminStates,
   webNoOutline,
 } from "../../components/admin/AdminUI";
+import { AppSwitch } from "../../components/ui/Kit";
 import { AdminSheet } from "../../components/admin/AdminSheet";
 import { formatRupees, getErrorMessage } from "../../utils/adminDisplay";
 
@@ -185,17 +185,12 @@ export default function AdminSettings() {
                           : "Shops keep the full price of walk-ins"
                       }
                       right={
-                        <Switch
+                        <AppSwitch
+                          label="Commission on walk-ins"
                           value={form.walkIns}
-                          onValueChange={(walkIns) =>
+                          onChange={(walkIns) =>
                             setForm((current) => current && { ...current, walkIns })
                           }
-                          trackColor={{
-                            false: colors.surfaceStrong,
-                            true: colors.statusSuccess,
-                          }}
-                          thumbColor="#ffffff"
-                          accessibilityLabel="Commission on walk-ins"
                         />
                       }
                     />
@@ -246,15 +241,10 @@ export default function AdminSettings() {
             <AdminRow
               title="Dark mode"
               right={
-                <Switch
+                <AppSwitch
+                  label="Dark mode"
                   value={theme === "dark"}
-                  onValueChange={toggleTheme}
-                  trackColor={{
-                    false: colors.surfaceStrong,
-                    true: colors.statusSuccess,
-                  }}
-                  thumbColor="#ffffff"
-                  accessibilityLabel="Dark mode"
+                  onChange={toggleTheme}
                 />
               }
             />

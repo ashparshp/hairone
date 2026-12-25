@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { StyleProp, ImageStyle } from 'react-native';
 import { Image, ImageContentFit, ImageProps } from 'expo-image';
 import { FALLBACK_SHOP_IMAGE } from '../constants/Images';
+import { useTheme } from '../context/ThemeContext';
 import { getStableImageKey } from '../utils/shopImageCache';
 
 type ResizeMode = 'cover' | 'contain' | 'stretch' | 'center' | 'repeat';
@@ -34,6 +35,7 @@ export function RemoteImage({
   cachePolicy = 'disk',
   ...props
 }: RemoteImageProps) {
+  const { colors } = useTheme();
   const [failed, setFailed] = useState(false);
   const prevUriRef = useRef(uri);
 
@@ -49,7 +51,7 @@ export function RemoteImage({
     <Image
       {...props}
       source={{ uri: currentUri, cacheKey }}
-      style={[{ backgroundColor: '#e2e8f0' }, style]}
+      style={[{ backgroundColor: colors.surfaceStrong }, style]}
       contentFit={RESIZE_TO_CONTENT_FIT[resizeMode] ?? 'cover'}
       cachePolicy={cachePolicy}
       recyclingKey={recyclingKey || cacheKey}

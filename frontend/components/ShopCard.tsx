@@ -1,260 +1,148 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Heart, Star, MapPin, Clock } from 'lucide-react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Heart } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
-import { ScalePress } from './ScalePress';
-import { Spacing } from '../constants/Spacing';
+import { Rating } from './home/Rating';
+import { formatDistance, formatRating, formatShopType } from './home/shopText';
 import { RemoteImage } from './RemoteImage';
+import { ScalePress } from './ScalePress';
 
 interface ShopCardProps {
   shop: any;
   onPress: () => void;
-  index: number;
   isFavorite?: boolean;
   onToggleFavorite?: (id: string) => void;
 }
 
-export const ShopCard: React.FC<ShopCardProps> = ({ shop, onPress, index, isFavorite, onToggleFavorite }) => {
+export const ShopCard: React.FC<ShopCardProps> = ({
+  shop,
+  onPress,
+  isFavorite,
+  onToggleFavorite,
+}) => {
   const { colors } = useTheme();
+  const rating = formatRating(shop.rating);
+  const facts = [formatDistance(shop.distance), formatShopType(shop.type)]
+    .filter(Boolean)
+    .join(' · ');
+  const free = shop.nextAvailableSlot;
 
   return (
-    <ScalePress
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${shop.name}, ${shop.rating || "New"} rating. Book now`}
-      style={[
-        styles.card,
-          {
-            backgroundColor: colors.card,
-            borderColor: colors.border,
-          }
+    <View style={styles.wrap}>
+      <ScalePress
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[
+          shop.name,
+          rating ? `rated ${rating}` : 'new',
+          shop.address,
+          facts,
+          free ? `next free time today ${free}` : 'no free time today',
+          'Book',
+        ].join(', ')}
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
         ]}
       >
-        {/* Compact Shop Image */}
-        <View style={styles.imageContainer}>
-          <RemoteImage
-            uri={shop.image}
-            recyclingKey={shop._id}
-            style={styles.image}
-            resizeMode="cover"
-          />
-          <TouchableOpacity
-            style={styles.heartButton}
-            onPress={() => onToggleFavorite && onToggleFavorite(shop._id)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isFavorite
-                ? `Remove ${shop.name} from favorites`
-                : `Save ${shop.name} to favorites`
-            }
-            accessibilityState={{ selected: !!isFavorite }}
-          >
-            <Heart size={16} color={isFavorite ? colors.error : colors.white} fill={isFavorite ? colors.error : colors.transparent} strokeWidth={2.5} />
-          </TouchableOpacity>
-          <View style={styles.ratingBadge}>
-            <Star size={12} color={colors.ratingStar} fill={colors.ratingStar} />
-            <Text style={styles.ratingText}>{shop.rating || 'New'}</Text>
-            {/* <Text style={styles.reviewText}>({shop.reviews || 0})</Text> */}
-          </View>
-        </View>
+        <RemoteImage
+          uri={shop.image}
+          recyclingKey={shop._id}
+          style={[styles.image, { backgroundColor: colors.surfaceStrong }]}
+          resizeMode="cover"
+        />
 
         <View style={styles.content}>
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-                {shop.name}
-              </Text>
-              <View style={styles.locationRow}>
-                <MapPin size={12} color={colors.primary} />
-                <Text style={[styles.locationText, { color: colors.textMuted }]} numberOfLines={1}>
-                  {shop.address}{typeof shop.distance === 'number' ? ` • ${shop.distance.toFixed(1)} km` : ''}
-                </Text>
-              </View>
+          <View style={styles.nameRow}>
+            <Text style={[styles.name, { color: colors.text }]} numberOfLines={2}>
+              {shop.name}
+            </Text>
+            <View style={styles.rating}>
+              <Rating rating={shop.rating} count={shop.reviewCount} />
             </View>
           </View>
+          <Text style={[styles.detail, { color: colors.textMuted }]} numberOfLines={1}>
+            {shop.address}
+          </Text>
+          <Text style={[styles.detail, { color: colors.textMuted }]} numberOfLines={1}>
+            {facts}
+          </Text>
+        </View>
 
-          <View style={styles.tagsRow}>
-            <View style={[styles.tag, { backgroundColor: colors.tagBackground }]}>
-                <Text style={[styles.tagText, { color: colors.tagText }]}>{shop.type || 'Unisex'}</Text>
-            </View>
-             {/* Add more tags if available in future */}
+        <View style={[styles.footer, { borderTopColor: colors.border }]}>
+          <View style={styles.slot}>
+            <Text style={[styles.slotLabel, { color: colors.textMuted }]}>
+              {free ? 'Next free time' : 'No free time today'}
+            </Text>
+            <Text style={[styles.slotValue, { color: colors.text }]}>
+              {free ? `Today, ${free}` : 'See other days'}
+            </Text>
           </View>
-
-          {/* Footer */}
-          <View style={[styles.footer, { borderTopColor: colors.border }]}>
-            <View style={styles.slotInfo}>
-              <View style={[styles.clockIcon, { backgroundColor: colors.slotIconBackground }]}>
-                <Clock size={16} color={colors.primary} />
-              </View>
-              <View>
-                <Text style={[styles.slotLabel, { color: colors.textMuted }]}>Earliest</Text>
-                <Text style={[styles.slotValue, { color: colors.slotText }]}>
-                  {shop.nextAvailableSlot || 'No slots'}
-                </Text>
-              </View>
-            </View>
-
-            <TouchableOpacity
-              style={[styles.bookBtn, { backgroundColor: colors.buttonBackground }]}
-              onPress={onPress}
-              accessibilityRole="button"
-              accessibilityLabel={`Book ${shop.name}`}
-            >
-              <Text style={[styles.bookBtnText, { color: colors.buttonText }]}>Book Now</Text>
-            </TouchableOpacity>
+          {/* The whole card is the button; this only shows where a tap leads. */}
+          <View style={[styles.book, { backgroundColor: colors.buttonBackground }]}>
+            <Text style={[styles.bookText, { color: colors.buttonText }]}>Book</Text>
           </View>
         </View>
       </ScalePress>
+
+      <TouchableOpacity
+        style={styles.heart}
+        onPress={() => onToggleFavorite?.(shop._id)}
+        accessibilityRole="button"
+        accessibilityLabel={
+          isFavorite ? `Remove ${shop.name} from saved` : `Save ${shop.name}`
+        }
+        accessibilityState={{ selected: !!isFavorite }}
+      >
+        <Heart
+          size={20}
+          color={colors.white}
+          fill={isFavorite ? colors.white : colors.transparent}
+        />
+      </TouchableOpacity>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: Spacing.round.xl,
-    marginHorizontal: Spacing.xxl,
-    marginBottom: Spacing.xl,
-    borderWidth: 1,
-    overflow: 'hidden',
-    // Shadow logic handled by parent or elevation
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 8 },
-  },
-  imageContainer: {
-    height: 160,
-    borderRadius: Spacing.round.lg,
-    overflow: 'hidden',
-    marginTop: Spacing.md,
-    marginHorizontal: Spacing.md,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  heartButton: {
+  wrap: { marginHorizontal: 20, marginBottom: 16 },
+  card: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  image: { width: '100%', height: 168 },
+  heart: {
     position: 'absolute',
-    top: Spacing.md,
-    right: Spacing.md,
-    width: 36,
-    height: 36,
-    borderRadius: Spacing.round.full, // 18 is half of 36, so full circle
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    top: 12,
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
   },
-  ratingBadge: {
-    position: 'absolute',
-    top: Spacing.md,
-    left: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Spacing.round.md,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-    gap: 6,
-  },
-  ratingText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  reviewText: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 10,
-    fontWeight: '500',
-  },
-  content: {
-    padding: Spacing.lg,
-    paddingTop: Spacing.lg,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 6,
-  },
-  title: {
-    fontFamily: 'System', // 'Poppins' if available
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  locationText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  tagsRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: Spacing.md,
-    marginBottom: Spacing.lg,
-  },
-  tag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Spacing.round.sm,
-  },
-  tagText: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
+  content: { padding: 16, paddingBottom: 14 },
+  nameRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 2 },
+  name: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.2 },
+  rating: { minHeight: 24, justifyContent: 'center' },
+  detail: { fontSize: 14, lineHeight: 20 },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: Spacing.lg,
-    borderTopWidth: 1,
-    borderStyle: 'dashed',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  slotInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  clockIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Spacing.round.full,
+  slot: { flex: 1 },
+  slotLabel: { fontSize: 13, lineHeight: 18 },
+  slotValue: { fontSize: 16, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  book: {
+    minHeight: 44,
+    minWidth: 88,
+    paddingHorizontal: 20,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  slotLabel: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  slotValue: {
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  bookBtn: {
-    // backgroundColor handled in component via colors
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Spacing.round.md,
-    shadowColor: '#0f172a',
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-  },
-  bookBtnText: {
-    // color handled in component
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
+  bookText: { fontSize: 15, fontWeight: '700' },
 });

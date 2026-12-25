@@ -19,7 +19,7 @@ export const ScalePress = ({
   children,
   onPress,
   style,
-  scaleTo = 0.96,
+  scaleTo = 0.98,
   disabled = false,
   accessibilityRole,
   accessibilityLabel,
@@ -32,7 +32,7 @@ export const ScalePress = ({
       toValue: scaleTo,
       useNativeDriver: true,
       speed: 20,
-      bounciness: 10,
+      bounciness: 0,
     }).start();
   };
 
@@ -41,7 +41,7 @@ export const ScalePress = ({
       toValue: 1,
       useNativeDriver: true,
       speed: 20,
-      bounciness: 10,
+      bounciness: 0,
     }).start();
   };
 

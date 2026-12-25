@@ -1,7 +1,8 @@
 import { CalendarClock, CheckCircle, ChevronRight, Clock, MapPin, Phone, QrCode, Star, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
-import { Linking, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
+import { Linking, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBooking } from '../../context/BookingContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
@@ -9,7 +10,9 @@ import { FadeInView } from '../../components/AnimatedViews';
 import { BookingAction, BookingActionRow } from '../../components/BookingActionRow';
 import { BookingTicket } from '../../components/BookingTicket';
 import { TicketModal } from '../../components/TicketModal';
+import { Button, Field, Group, Header, InfoRow, Section } from '../../components/ui/Kit';
 import { indiaMoment } from '../../utils/date';
+import { formatMoney } from '../../utils/money';
 import { rememberShopCover } from '../../utils/shopImageCache';
 import { createReview } from '../../services/api';
 import { openDirections } from '../../utils/bookingActions';
@@ -33,7 +36,8 @@ import {
 
 export default function BookingsScreen() {
   const { myBookings, bookingsError, cancelBooking, fetchBookings } = useBooking();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -338,7 +342,7 @@ export default function BookingsScreen() {
   };
 
   const renderEmpty = () => {
-    if (!loaded) return <ActivityIndicator color={colors.tint} style={{ marginVertical: 48 }} />;
+    if (!loaded) return <ActivityIndicator color={colors.textMuted} style={{ marginVertical: 48 }} />;
     // A failed load is not the same as having no visits.
     if (bookingsError) return null;
     return (
@@ -365,7 +369,7 @@ export default function BookingsScreen() {
     <View style={[styles.container, {backgroundColor: colors.background}]}>
         {/* paddingBottom leaves room for the floating tab bar */}
         <ScrollView
-          contentContainerStyle={{paddingTop: 60, paddingBottom: 120}}
+          contentContainerStyle={{paddingTop: insets.top, paddingBottom: 120}}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -374,7 +378,7 @@ export default function BookingsScreen() {
             />
           }
         >
-            <Text style={[styles.heading1, {color: colors.text}]} accessibilityRole="header">Bookings</Text>
+            <Header title="Bookings" />
 
             {bookingsError && (
               <View style={styles.errorBox}>
@@ -410,13 +414,10 @@ export default function BookingsScreen() {
 
             {pastBookings.length > 0 && (
               <>
-                <Text style={[styles.section, { color: colors.text }]} accessibilityRole="header">Past visits</Text>
-                <View style={[styles.pastList, cardColors]}>
-                  {pastBookings.map((booking: any, index: number) => (
-                    <View
-                      key={idOf(booking)}
-                      style={[styles.pastRow, index > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
-                    >
+                <Section title="Past visits" />
+                <Group>
+                  {pastBookings.map((booking: any) => (
+                    <View key={idOf(booking)} style={styles.pastRow}>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.rowTitle, { color: colors.text }]}>
                           {getShop(booking).name || 'Salon'}
@@ -438,7 +439,7 @@ export default function BookingsScreen() {
                       </View>
                     </View>
                   ))}
-                </View>
+                </Group>
               </>
             )}
         </ScrollView>
@@ -454,58 +455,34 @@ export default function BookingsScreen() {
     {/* --- 2. CUSTOM ALERT MODAL (CANCEL) --- */}
     <Modal visible={cancelModalVisible} transparent animationType="fade" onRequestClose={closeCancel}>
         <View style={styles.modalOverlay}>
-            <View style={[styles.alertContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                <Text style={[styles.heading2, { textAlign: 'center', color: colors.text}]}>{cancelData.title}</Text>
-                
-                <Text style={{color: colors.textMuted, textAlign: 'center', marginTop: 10, marginBottom: 20, lineHeight: 20}}>
-                    {cancelData.message}
-                </Text>
+            <View style={[styles.modalContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
+                <Text style={[styles.heading2, { color: colors.text }]} accessibilityRole="header">{cancelData.title}</Text>
+                <Text style={[styles.windowText, { color: colors.textMuted }]}>{cancelData.message}</Text>
 
                 {cancelData.creditAmount > 0 && (
-                <View style={[styles.refundBox, {backgroundColor: colors.surfaceSoft, borderColor: colors.border}]}>
-                    <Text style={{color: colors.textMuted, fontSize: 12}}>Account credit</Text>
-                    <Text style={{color: colors.text, fontSize: 22, fontWeight: '600'}}>₹{cancelData.creditAmount.toFixed(2)}</Text>
-                </View>
+                  <View style={[styles.creditBox, { backgroundColor: colors.surfaceSoft }]}>
+                    <InfoRow strong label="Account credit" value={formatMoney(cancelData.creditAmount)} />
+                  </View>
                 )}
 
                 {windowError ? (
-                    <Text style={[styles.windowError, { color: colors.statusDanger, textAlign: 'center' }]} accessibilityRole="alert">{windowError}</Text>
+                    <Text style={[styles.windowError, { color: colors.statusDanger }]} accessibilityRole="alert">{windowError}</Text>
                 ) : null}
 
-                <View style={{flexDirection: 'row', gap: 12, width: '100%'}}>
-                    <TouchableOpacity
-                      style={[styles.alertBtnSecondary, {backgroundColor: colors.surfaceStrong}]}
-                      onPress={closeCancel}
-                      disabled={cancelling}
-                      accessibilityRole="button"
-                    >
-                        <Text style={{color: colors.text, fontWeight: '600'}}>Keep</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.alertBtnDestructive, { backgroundColor: colors.statusDanger, opacity: cancelling ? 0.6 : 1 }]}
-                      onPress={confirmCancel}
-                      disabled={cancelling}
-                      accessibilityRole="button"
-                      accessibilityLabel="Cancel booking"
-                    >
-                        {cancelling ? (
-                          <ActivityIndicator color={colors.actionOnDanger} />
-                        ) : (
-                          <Text style={{color: colors.actionOnDanger, fontWeight: '600'}}>Cancel booking</Text>
-                        )}
-                    </TouchableOpacity>
+                <View style={styles.windowButtons}>
+                    <Button kind="dangerPlain" label="Cancel booking" onPress={confirmCancel} busy={cancelling} />
+                    <Button kind="plain" label="Keep booking" onPress={closeCancel} disabled={cancelling} />
+                    {selectedBooking && canChangeTime(selectedBooking, now) && (
+                      <TouchableOpacity
+                        style={styles.changeInstead}
+                        onPress={() => openChangeTime(selectedBooking)}
+                        disabled={cancelling}
+                        accessibilityRole="button"
+                      >
+                          <Text style={[styles.linkText, { color: colors.text }]}>Change the time instead</Text>
+                      </TouchableOpacity>
+                    )}
                 </View>
-
-                {selectedBooking && canChangeTime(selectedBooking, now) && (
-                    <TouchableOpacity
-                      style={[styles.link, styles.changeInstead]}
-                      onPress={() => openChangeTime(selectedBooking)}
-                      disabled={cancelling}
-                      accessibilityRole="button"
-                    >
-                        <Text style={[styles.linkText, { color: colors.text }]}>Change the time instead</Text>
-                    </TouchableOpacity>
-                )}
             </View>
         </View>
     </Modal>
@@ -519,8 +496,8 @@ export default function BookingsScreen() {
           keyboardShouldPersistTaps="handled"
        >
           <View style={[styles.modalContent, {backgroundColor: colors.card, borderColor: colors.border}]}>
-             <View style={{flexDirection:'row', justifyContent:'space-between', alignItems:'center', marginBottom: 20}}>
-                <Text style={[styles.heading2, {color: colors.text}]}>Rate Experience</Text>
+             <View style={styles.windowTop}>
+                <Text style={[styles.heading2, {color: colors.text}]} accessibilityRole="header">Rate your visit</Text>
                 <TouchableOpacity
                    style={styles.closeBtn}
                    onPress={closeReview}
@@ -528,11 +505,11 @@ export default function BookingsScreen() {
                    accessibilityRole="button"
                    accessibilityLabel="Close"
                 >
-                   <X size={24} color={colors.text} />
+                   <X size={22} color={colors.text} />
                 </TouchableOpacity>
              </View>
-             <Text style={{color: colors.textMuted, marginBottom: 20}}>Rate your experience at {getShop(selectedBooking).name || 'the salon'}</Text>
-             <View style={{flexDirection: 'row', justifyContent: 'center', marginBottom: 24}}>
+             <Text style={[styles.windowText, { color: colors.textMuted }]}>How was {getShop(selectedBooking).name || 'the salon'}?</Text>
+             <View style={styles.stars}>
                 {[1,2,3,4,5].map(star => (
                    <TouchableOpacity
                       key={star}
@@ -542,28 +519,26 @@ export default function BookingsScreen() {
                       accessibilityLabel={star === 1 ? '1 star' : `${star} stars`}
                       accessibilityState={{ selected: star === rating }}
                    >
-                      <Star size={32} color={star <= rating ? colors.tint : (theme === 'dark' ? '#334155' : '#cbd5e1')} fill={star <= rating ? colors.tint : 'transparent'} />
+                      <Star size={32} color={star <= rating ? colors.ratingStar : colors.borderSoft} fill={star <= rating ? colors.ratingStar : 'transparent'} />
                    </TouchableOpacity>
                 ))}
              </View>
 
-             <TextInput
-                style={[styles.input, {backgroundColor: theme === 'dark' ? '#1e293b' : '#f1f5f9', color: colors.text, borderColor: colors.border}]}
-                placeholder="Share your experience (optional)..."
-                placeholderTextColor={colors.textMuted}
+             <Field
+                accessibilityLabel="Your review"
+                placeholder="Tell others about it (optional)"
                 multiline
                 numberOfLines={3}
                 value={reviewComment}
                 onChangeText={setReviewComment}
+                containerStyle={styles.reviewField}
              />
 
              {windowError ? (
                 <Text style={[styles.windowError, { color: colors.statusDanger }]} accessibilityRole="alert">{windowError}</Text>
              ) : null}
 
-             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Submit Review" style={[styles.submitBtn, {backgroundColor: colors.buttonBackground, opacity: submittingReview ? 0.7 : 1}]} onPress={submitReview} disabled={submittingReview}>
-                {submittingReview ? <ActivityIndicator color={colors.buttonText} /> : <Text style={{color: colors.buttonText, fontWeight: 'bold'}}>Submit Review</Text>}
-             </TouchableOpacity>
+             <Button label="Send review" onPress={submitReview} busy={submittingReview} />
           </View>
        </ScrollView>
        </KeyboardAvoidingView>
@@ -574,9 +549,8 @@ export default function BookingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  heading1: { fontSize: 28, fontWeight: 'bold', letterSpacing: -0.4, paddingHorizontal: 20, paddingBottom: 16 },
-  heading2: { fontSize: 18, fontWeight: 'bold' },
-  openCard: { marginHorizontal: 20, marginBottom: 12, borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
+  heading2: { fontSize: 18, fontWeight: '700' },
+  openCard: { marginHorizontal: 20, marginBottom: 12, borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
   openBody: { padding: 20 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   statusText: { fontSize: 14, fontWeight: '600' },
@@ -590,40 +564,29 @@ const styles = StyleSheet.create({
   changeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, marginHorizontal: 20, marginBottom: 12 },
   changeBtn: { flexGrow: 1, minHeight: 44, borderRadius: 14, borderWidth: 1, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   cancelLink: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  changeInstead: { marginTop: 8, marginBottom: -8, paddingHorizontal: 16 },
+  changeInstead: { minHeight: 44, alignItems: 'center', justifyContent: 'center', marginBottom: -8 },
   link: { minHeight: 44, justifyContent: 'center' },
   linkText: { fontSize: 14, fontWeight: '600' },
   underline: { textDecorationLine: 'underline' },
   laterRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14 },
   rowTitle: { fontSize: 16, fontWeight: '600' },
   rowSub: { fontSize: 13, lineHeight: 18, marginTop: 2 },
-  section: { fontSize: 15, fontWeight: '700', paddingHorizontal: 20, paddingTop: 20, paddingBottom: 10 },
-  pastList: { borderTopWidth: 1, borderBottomWidth: 1 },
   pastRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14 },
   emptyCard: { alignItems: 'center', paddingHorizontal: 20, paddingVertical: 28 },
   emptyText: { textAlign: 'center', marginTop: 4, marginBottom: 16 },
   errorBox: { paddingHorizontal: 20, marginBottom: 12 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: 24 },
-  reviewScroll: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 24 },
+  reviewScroll: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
   reviewScrollContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  windowError: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
+  windowError: { fontSize: 14, lineHeight: 20, marginTop: 14, marginBottom: 14 },
   // Keeps the cross in the corner while its touch area is 44 wide.
   closeBtn: { width: 44, height: 44, margin: -10, alignItems: 'center', justifyContent: 'center' },
   star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  modalContent: { padding: 24, borderRadius: 16, borderWidth: 1, width: '100%' },
-  submitBtn: { padding: 16, borderRadius: 12, alignItems: 'center', width: '100%' },
-  alertContent: { padding: 24, borderRadius: 24, alignItems: 'center', borderWidth: 1 },
-  alertIconBox: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  refundBox: { width: '100%', padding: 16, borderRadius: 12, alignItems: 'center', marginBottom: 24, borderWidth: 1 },
-  alertBtnSecondary: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
-  
-  alertBtnDestructive: { 
-    flex: 1, 
-    paddingVertical: 14, 
-    borderRadius: 12, 
-    backgroundColor: '#ef4444', 
-    alignItems: 'center' 
-  },
-  
-  input: { width: '100%', padding: 12, borderRadius: 8, marginBottom: 20, textAlignVertical: 'top', borderWidth: 1 },
+  modalContent: { padding: 20, borderRadius: 18, borderWidth: 1, width: '100%', maxWidth: 420, alignSelf: 'center' },
+  windowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  windowText: { fontSize: 15, lineHeight: 21, marginTop: 6 },
+  windowButtons: { gap: 10, marginTop: 20 },
+  creditBox: { borderRadius: 14, marginTop: 16 },
+  stars: { flexDirection: 'row', justifyContent: 'center', gap: 4, marginVertical: 18 },
+  reviewField: { marginBottom: 16 },
 });

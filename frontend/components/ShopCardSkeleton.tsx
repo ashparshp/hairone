@@ -1,100 +1,72 @@
 import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, Animated, Dimensions } from 'react-native';
+import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 
-const { width } = Dimensions.get('window');
-
-const SkeletonItem = ({ style }: { style: any }) => {
-  const opacity = useRef(new Animated.Value(0.3)).current;
+export const ShopCardSkeleton = () => {
+  const { colors } = useTheme();
+  const opacity = useRef(new Animated.Value(0.5)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 0.7,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0.3,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  }, []);
+        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.5, duration: 700, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity]);
 
-  return <Animated.View style={[style, { opacity }]} />;
-};
-
-export const ShopCardSkeleton = () => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
-  const bg = isDark ? '#1e293b' : '#e2e8f0';
-  const cardBg = isDark ? '#0f172a' : '#ffffff';
-  const border = isDark ? '#334155' : '#e2e8f0';
+  const bone = (style: StyleProp<ViewStyle>) => (
+    <Animated.View style={[{ backgroundColor: colors.surfaceStrong, opacity }, style]} />
+  );
 
   return (
-    <View style={[styles.card, { backgroundColor: cardBg, borderColor: border }]}>
-      {/* Image Skeleton */}
-      <SkeletonItem style={[styles.image, { backgroundColor: bg }]} />
-
+    <View
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      accessibilityLabel="Loading"
+    >
+      {bone(styles.image)}
       <View style={styles.content}>
-        {/* Title & Badge */}
-        <View style={styles.row}>
-           <View style={{flex: 1}}>
-              <SkeletonItem style={{ width: '60%', height: 20, backgroundColor: bg, borderRadius: 4, marginBottom: 8 }} />
-              <SkeletonItem style={{ width: '40%', height: 14, backgroundColor: bg, borderRadius: 4 }} />
-           </View>
+        {bone(styles.name)}
+        {bone(styles.address)}
+        {bone(styles.facts)}
+      </View>
+      <View style={[styles.footer, { borderTopColor: colors.border }]}>
+        <View style={styles.slot}>
+          {bone(styles.slotLabel)}
+          {bone(styles.slotValue)}
         </View>
-
-        {/* Tags */}
-        <View style={styles.tagsRow}>
-           <SkeletonItem style={{ width: 60, height: 24, backgroundColor: bg, borderRadius: 8 }} />
-           <SkeletonItem style={{ width: 60, height: 24, backgroundColor: bg, borderRadius: 8 }} />
-        </View>
-
-        {/* Footer */}
-        <View style={[styles.footer, { borderTopColor: border }]}>
-           <SkeletonItem style={{ width: 100, height: 30, backgroundColor: bg, borderRadius: 8 }} />
-           <SkeletonItem style={{ width: 80, height: 36, backgroundColor: bg, borderRadius: 12 }} />
-        </View>
+        {bone(styles.book)}
       </View>
     </View>
   );
 };
 
+// Same measures as ShopCard, so nothing jumps when the salons arrive.
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 24,
-    marginHorizontal: 24,
-    marginBottom: 20,
+    borderRadius: 18,
+    marginHorizontal: 20,
+    marginBottom: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  image: {
-    height: 160,
-    borderRadius: 16,
-    marginTop: 12,
-    marginHorizontal: 12,
-  },
-  content: {
-    padding: 16,
-  },
-  row: {
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  tagsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-  },
+  image: { height: 168 },
+  content: { paddingHorizontal: 16, paddingTop: 21, paddingBottom: 18 },
+  name: { width: '55%', height: 15, borderRadius: 7 },
+  address: { width: '75%', height: 11, borderRadius: 6, marginTop: 11 },
+  facts: { width: '35%', height: 11, borderRadius: 6, marginTop: 9 },
   footer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderStyle: 'dashed',
-  }
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  slot: { flex: 1 },
+  slotLabel: { width: 90, height: 11, borderRadius: 6 },
+  slotValue: { width: 110, height: 14, borderRadius: 7, marginTop: 9 },
+  book: { width: 88, height: 44, borderRadius: 14 },
 });

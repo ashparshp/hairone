@@ -1,31 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-  FlatList,
-  Modal
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { FlatList, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Images, X } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
-import { RemoteImage } from '../../components/RemoteImage';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
+import { RemoteImage } from '../../components/RemoteImage';
+import { PageFooter } from '../../components/shop/FormPage';
+import { imagePart } from '../../components/shop/useShopForm';
+import { Button, Empty, Failed, Header, ListSkeleton, Screen } from '../../components/ui/Kit';
 import api from '../../services/api';
 import { getErrorMessage } from '../../utils/adminDisplay';
 import { getTargetShopId } from '../../utils/shop';
-import { ChevronLeft, Trash2, Plus, Image as ImageIcon } from 'lucide-react-native';
-import { FadeInView } from '../../components/AnimatedViews';
-import { OwnerFailed } from '../../components/owner/OwnerUI';
 
 export default function ManageGalleryScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { user } = useAuth();
   const { colors } = useTheme();
+  const { showToast } = useToast();
 
   const targetShopId = getTargetShopId(user, params.shopId as string | string[] | undefined);
 
@@ -33,7 +28,7 @@ export default function ManageGalleryScreen() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
     fetchGallery();
@@ -56,214 +51,204 @@ export default function ManageGalleryScreen() {
     }
   };
 
-  const handleAddImage = async () => {
+  const addPhoto = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: true,
         quality: 0.6,
       });
-
-      if (!result.canceled && result.assets[0].uri) {
-        uploadImage(result.assets[0].uri);
-      }
+      if (!result.canceled && result.assets[0].uri) uploadPhoto(result.assets[0].uri);
     } catch (e) {
       console.log(e);
-      Alert.alert("Error", "Failed to pick image");
+      showToast('Failed to pick image', 'error');
     }
   };
 
-  const uploadImage = async (uri: string) => {
+  const uploadPhoto = async (uri: string) => {
     setUploading(true);
     try {
-      const filename = uri.split('/').pop() || 'gallery-image.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : `image/jpeg`;
-
       const formData = new FormData();
-      // @ts-ignore
-      formData.append('image', {
-        uri: uri,
-        name: filename,
-        type: type
-      });
-
+      formData.append('image', imagePart(uri, 'gallery-image.jpg') as any);
       const res = await api.post(`/shops/${targetShopId}/gallery`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-
       setGallery(res.data.gallery || []);
-      Alert.alert("Success", "Image uploaded successfully");
-    } catch (e: any) {
-      console.log("Upload Error:", e);
-      Alert.alert("Error", getErrorMessage(e, "Failed to upload image"));
+      showToast('Photo added', 'success');
+    } catch (e) {
+      console.log('Upload Error:', e);
+      showToast(getErrorMessage(e, 'Failed to upload image'), 'error');
     } finally {
       setUploading(false);
     }
   };
 
-  const handleDeleteImage = async (imageUrl: string) => {
-    Alert.alert(
-      "Confirm Delete",
-      "Are you sure you want to delete this image?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const res = await api.delete(`/shops/${targetShopId}/gallery`, {
-                data: { imageUrl }
-              });
-              setGallery(res.data.gallery || []);
-            } catch (e) {
-              console.log("Delete Error:", e);
-              Alert.alert("Error", getErrorMessage(e, "Failed to delete image"));
-            }
-          }
-        }
-      ]
-    );
+  const deletePhoto = async (imageUrl: string) => {
+    try {
+      const res = await api.delete(`/shops/${targetShopId}/gallery`, { data: { imageUrl } });
+      setGallery(res.data.gallery || []);
+      showToast('Photo deleted', 'success');
+    } catch (e) {
+      console.log('Delete Error:', e);
+      showToast(getErrorMessage(e, 'Failed to delete image'), 'error');
+    } finally {
+      // The message is shown behind the open photo.
+      setSelected(null);
+    }
   };
 
-  const renderItem = ({ item }: { item: string }) => (
-    <TouchableOpacity
-      style={[styles.imageCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-      onPress={() => setSelectedImage(item)}
-    >
-      <RemoteImage uri={item} style={styles.thumbnail} resizeMode="cover" />
-      <TouchableOpacity
-        style={styles.deleteBtn}
-        onPress={() => handleDeleteImage(item)}
-        accessibilityRole="button"
-        accessibilityLabel="Delete photo"
-      >
-        <Trash2 size={16} color="white" />
-      </TouchableOpacity>
-    </TouchableOpacity>
-  );
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back" style={[styles.iconBtn, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <ChevronLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.title, { color: colors.text }]}>Manage Gallery</Text>
-      </View>
-
+    <Screen>
+      <Header title="Photo gallery" onBack={() => router.back()} />
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.tint} />
-        </View>
+        <ListSkeleton />
       ) : failed ? (
-        <OwnerFailed
+        <Failed
           title="The gallery did not load"
           onRetry={() => { setLoading(true); fetchGallery(); }}
         />
       ) : (
-        <FadeInView style={{ flex: 1 }}>
+        <>
           <FlatList
+            style={styles.fill}
             data={gallery}
-            renderItem={renderItem}
-            keyExtractor={(item, index) => index.toString()}
+            keyExtractor={(item, index) => `${index}-${item}`}
             numColumns={2}
+            columnWrapperStyle={styles.pair}
             contentContainerStyle={styles.grid}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item, index }) => (
+              <TouchableOpacity
+                style={[styles.photo, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }]}
+                onPress={() => setSelected(item)}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Open photo ${index + 1} of ${gallery.length}`}
+              >
+                <RemoteImage
+                  uri={item}
+                  style={[styles.image, { backgroundColor: colors.surfaceStrong }]}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
+            )}
             ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <ImageIcon size={48} color={colors.textMuted} />
-                <Text style={[styles.emptyText, { color: colors.textMuted }]}>No images in gallery yet.</Text>
-              </View>
+              <Empty
+                icon={Images}
+                title="No photos yet"
+                text="Show your shop and your best haircuts. Customers see the photos on your shop page."
+              />
             }
           />
-        </FadeInView>
+          <PageFooter>
+            <Button label="Add photo" onPress={addPhoto} busy={uploading} />
+          </PageFooter>
+        </>
       )}
-
-      <TouchableOpacity
-        style={[styles.fab, { backgroundColor: colors.buttonBackground }]}
-        onPress={handleAddImage}
-        disabled={uploading}
-        accessibilityRole="button"
-        accessibilityLabel="Add photo"
+      <Modal
+        visible={!!selected}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelected(null)}
+        statusBarTranslucent
       >
-        {uploading ? (
-          <ActivityIndicator color={colors.buttonText} />
-        ) : (
-          <Plus size={24} color={colors.buttonText} />
-        )}
-      </TouchableOpacity>
-
-      {/* Image Viewer Modal */}
-      <Modal visible={!!selectedImage} transparent={true} animationType="fade" onRequestClose={() => setSelectedImage(null)}>
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity style={styles.closeArea} onPress={() => setSelectedImage(null)} />
-          
-          <View style={styles.modalContent}>
-            <RemoteImage uri={selectedImage} style={styles.fullImage} resizeMode="contain" />
-          </View>
-
-          <TouchableOpacity style={styles.closeBtn} onPress={() => setSelectedImage(null)}>
-            <Text style={styles.closeBtnText}>Close</Text>
-          </TouchableOpacity>
-        </View>
+        {selected ? (
+          <PhotoViewer
+            uri={selected}
+            onClose={() => setSelected(null)}
+            onDelete={() => deletePhoto(selected)}
+          />
+        ) : null}
       </Modal>
+    </Screen>
+  );
+}
 
+/** One photo on black, with a question before it is deleted. */
+function PhotoViewer({
+  uri,
+  onClose,
+  onDelete,
+}: {
+  uri: string;
+  onClose: () => void;
+  onDelete: () => Promise<void>;
+}) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  return (
+    <View style={[styles.viewer, { backgroundColor: colors.shadow }]}>
+      <View style={[styles.viewerTop, { paddingTop: insets.top + 6 }]}>
+        <TouchableOpacity
+          style={styles.close}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        >
+          <X size={26} color={colors.white} />
+        </TouchableOpacity>
+      </View>
+      <RemoteImage uri={uri} style={styles.fullImage} resizeMode="contain" />
+      <View style={[styles.viewerBottom, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        {asking ? (
+          <>
+            <Text style={[styles.question, { color: colors.white }]}>Delete this photo?</Text>
+            <View style={styles.answers}>
+              <Button
+                label="Keep"
+                kind="plain"
+                onPress={() => setAsking(false)}
+                disabled={deleting}
+                style={styles.fill}
+              />
+              <Button
+                label="Delete"
+                kind="dangerPlain"
+                onPress={() => { setDeleting(true); onDelete(); }}
+                busy={deleting}
+                style={styles.fill}
+              />
+            </View>
+          </>
+        ) : (
+          <TouchableOpacity
+            style={styles.delete}
+            onPress={() => setAsking(true)}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.deleteText, { color: colors.white }]}>Delete photo</Text>
+          </TouchableOpacity>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 60 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, marginBottom: 20 },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginRight: 16, borderWidth: 1 },
-  title: { fontSize: 24, fontWeight: 'bold' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  grid: { padding: 10 },
-  imageCard: {
+  fill: { flex: 1 },
+  grid: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 24, gap: 12 },
+  pair: { gap: 12 },
+  // The last photo of an odd number stays as wide as the others.
+  photo: {
     flex: 1,
-    margin: 6,
+    maxWidth: '48.3%',
     aspectRatio: 1,
-    borderRadius: 12,
-    overflow: 'hidden',
+    borderRadius: 18,
     borderWidth: 1,
-    position: 'relative'
+    overflow: 'hidden',
   },
-  thumbnail: { width: '100%', height: '100%' },
-  deleteBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: 'rgba(239, 68, 68, 0.8)', // red-500 with opacity
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  fab: {
-    position: 'absolute',
-    bottom: 30,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-  },
-  emptyContainer: { alignItems: 'center', justifyContent: 'center', marginTop: 100 },
-  emptyText: { marginTop: 12, fontSize: 14 },
+  image: { width: '100%', height: '100%' },
 
-  // Modal
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center' },
-  closeArea: { ...StyleSheet.absoluteFillObject },
-  modalContent: { width: '90%', height: '70%' },
-  fullImage: { width: '100%', height: '100%' },
-  closeBtn: { position: 'absolute', top: 50, right: 20, padding: 10 },
-  closeBtnText: { color: 'white', fontSize: 16, fontWeight: 'bold' }
+  viewer: { flex: 1 },
+  viewerTop: { alignItems: 'flex-end', paddingHorizontal: 10 },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  fullImage: { flex: 1, backgroundColor: 'transparent' },
+  viewerBottom: { paddingHorizontal: 20, paddingTop: 12 },
+  question: { fontSize: 16, fontWeight: '600', textAlign: 'center', marginBottom: 14 },
+  answers: { flexDirection: 'row', gap: 10 },
+  delete: { minHeight: 50, alignItems: 'center', justifyContent: 'center' },
+  deleteText: { fontSize: 16, fontWeight: '600' },
 });

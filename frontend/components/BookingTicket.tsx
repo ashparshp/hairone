@@ -23,7 +23,7 @@ export function TicketQr({
   if (failed || (!pin && !bookingId)) {
     return (
       <View style={[styles.fallback, { width: size, height: size }]}>
-        <QrIcon size={size > 120 ? 48 : 28} color="#94a3b8" />
+        <QrIcon size={size > 120 ? 48 : 28} color="#a1a1aa" />
         <Text style={styles.fallbackText}>
           {pin ? "Use your PIN" : "Loading ticket"}
         </Text>
@@ -87,7 +87,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: Spacing.xs,
   },
-  fallbackText: { color: "#64748b", fontSize: 12, textAlign: "center" },
+  fallbackText: { color: "#71717a", fontSize: 12, textAlign: "center" },
   label: { fontSize: 13, lineHeight: 18 },
   pin: {
     fontSize: 34,

@@ -14,7 +14,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import { Spacing } from "../../constants/Spacing";
 import { readFlag, writeFlag } from "../../utils/phoneFlags";
-import { OwnerCard } from "../owner/OwnerUI";
+import { Button } from "../ui/Kit";
 import { SwitchRow } from "./SwitchRow";
 import { useMessageSettings } from "./useMessageSettings";
 
@@ -80,7 +80,7 @@ function TurnOn({ title, text, onPutAway }: TurnOnProps) {
   return (
     <View>
       <View style={styles.titleRow}>
-        <Bell size={20} color={colors.tint} style={styles.bell} />
+        <Bell size={20} color={colors.text} style={styles.bell} />
         <Text
           style={[styles.title, { color: colors.text }]}
           accessibilityRole="header"
@@ -92,16 +92,12 @@ function TurnOn({ title, text, onPutAway }: TurnOnProps) {
         ) : null}
       </View>
       <Text style={[styles.text, { color: colors.textMuted }]}>{text}</Text>
-      <TouchableOpacity
-        style={[styles.button, { backgroundColor: colors.buttonBackground }]}
+      <Button
+        label="Turn on notifications"
         onPress={ask}
         disabled={asking}
-        accessibilityRole="button"
-      >
-        <Text style={[styles.buttonText, { color: colors.buttonText }]}>
-          Turn on notifications
-        </Text>
-      </TouchableOpacity>
+        style={styles.button}
+      />
     </View>
   );
 }
@@ -191,17 +187,23 @@ export function OwnerNotificationCard() {
   const [away, putAway] = usePutAway("hairone_owner_card_v1");
 
   useEffect(() => refresh(), [refresh]);
+  const { colors } = useTheme();
 
   if (away || !features?.notifications || permission !== "ask") return null;
 
   return (
-    <OwnerCard>
+    <View
+      style={[
+        styles.ownerCard,
+        { backgroundColor: colors.card, borderColor: colors.border },
+      ]}
+    >
       <TurnOn
         title="Know about new bookings at once"
         text="This phone also tells you when a customer moves or cancels a visit."
         onPutAway={putAway}
       />
-    </OwnerCard>
+    </View>
   );
 }
 
@@ -209,22 +211,16 @@ const styles = StyleSheet.create({
   card: {
     marginTop: Spacing.md,
     borderWidth: 1,
-    borderRadius: 20,
+    borderRadius: 18,
     overflow: "hidden",
   },
+  ownerCard: { borderWidth: 1, borderRadius: 18, padding: Spacing.lg },
   body: { paddingVertical: 18, paddingHorizontal: Spacing.xl },
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   bell: { marginTop: 1 },
   title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
   text: { fontSize: 14, lineHeight: 20, marginTop: Spacing.xs },
-  button: {
-    minHeight: 48,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 14,
-  },
-  buttonText: { fontSize: 15, fontWeight: "700" },
+  button: { marginTop: 14 },
   close: {
     width: 44,
     height: 44,

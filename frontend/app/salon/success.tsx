@@ -168,7 +168,7 @@ export default function BookingSuccessScreen() {
         showsVerticalScrollIndicator={false}
       >
         {loading ? (
-          <ActivityIndicator color={colors.tint} style={styles.loader} />
+          <ActivityIndicator color={colors.textMuted} style={styles.loader} />
         ) : !booking ? (
           <View>
             <Text style={[styles.title, { color: colors.text }]}>
@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
   },
   sub: { fontSize: 15, lineHeight: 21 },
-  card: { borderWidth: 1, borderRadius: 20, overflow: "hidden" },
+  card: { borderWidth: 1, borderRadius: 18, overflow: "hidden" },
   shopCard: { marginTop: Spacing.xl },
   cardBody: { paddingVertical: 18, paddingHorizontal: Spacing.xl },
   shopName: { fontSize: 16, fontWeight: "600", marginBottom: 2 },

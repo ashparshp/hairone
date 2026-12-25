@@ -1,165 +1,151 @@
-import React, { useCallback, useState, useEffect } from "react";
-import { useFocusEffect, useRouter } from "expo-router";
-import { Search, MapPin, Filter, Sun, Moon, AlertCircle } from "lucide-react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
-  ScrollView,
+  Linking,
+  Platform,
+  RefreshControl,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
-  Dimensions,
-  Platform
 } from "react-native";
-import Slider from '@react-native-community/slider';
-import Animated, { useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useFocusEffect, useRouter } from "expo-router";
+import { Image } from "expo-image";
+import * as Location from "expo-location";
+import { MapPin, Search, SlidersHorizontal, X } from "lucide-react-native";
 
 import { useAuth } from "../../context/AuthContext";
-import { useTheme } from "../../context/ThemeContext";
 import { useLocation } from "../../context/LocationContext";
+import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
+import { ANY_DISTANCE, FilterSheet } from "../../components/home/FilterSheet";
+import { formatPlace } from "../../components/home/shopText";
+import Logo from "../../components/Logo";
 import { ShopCard } from "../../components/ShopCard";
 import { ShopCardSkeleton } from "../../components/ShopCardSkeleton";
-import { ScalePress } from "../../components/ScalePress";
-import Logo from "../../components/Logo";
+import {
+  Chip,
+  ChipRow,
+  Empty,
+  Failed,
+  Field,
+  Screen,
+  Stale,
+  TAB_BAR_SPACE,
+} from "../../components/ui/Kit";
 import { UserAvatar } from "../../components/UserAvatar";
-import { Image } from "expo-image";
 import api from "../../services/api";
 import { toggleFavoriteShop } from "../../services/favorites";
 import { rememberShopCover } from "../../utils/shopImageCache";
 
-const { width } = Dimensions.get('window');
-
 const CATEGORIES = [
-  { id: 'all', label: 'All' },
-  { id: 'hair', label: 'Haircut' },
-  { id: 'beard', label: 'Beard' },
-  { id: 'facial', label: 'Facial' },
-  { id: 'spa', label: 'Spa' },
+  { id: "all", label: "All" },
+  { id: "hair", label: "Haircut" },
+  { id: "beard", label: "Beard" },
+  { id: "facial", label: "Facial" },
+  { id: "spa", label: "Spa" },
 ];
+
+const SHOP_TYPES: Record<string, string> = {
+  Men: "male",
+  Women: "female",
+  Unisex: "unisex",
+};
+
+const START_DISTANCE = 1; // km
+const LOGO_WIDTH = 116;
+
+/** The value once it has stopped changing for a moment. */
+function useSettled<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { user, login, token } = useAuth(); // Destructure login & token for syncing
-  const { colors, theme, toggleTheme } = useTheme();
+  const { user, login, token } = useAuth();
+  const { colors } = useTheme();
   const { showToast } = useToast();
-  const isDark = theme === 'dark';
-
-  const [rawShops, setRawShops] = useState([]); // Unfiltered API data
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const fetchSeq = React.useRef(0);
-
-  // Filter States
-  const [showFilters, setShowFilters] = useState(false);
-  const [searchText, setSearchText] = useState('');
-  const [searchQuery, setSearchQuery] = useState(''); // searchText once typing pauses
-  const [activeCategory, setActiveCategory] = useState('all');
-  const [genderFilter, setGenderFilter] = useState('All');
-  const [distanceFilter, setDistanceFilter] = useState(1); // Default 1km
-
-  // Location Context
   const {
     location,
     locationName,
     isLocating,
     hasAttemptedLocation,
-    refreshLocation
+    refreshLocation,
   } = useLocation();
 
-  // Animation for Theme Toggle
-  const toggleX = useSharedValue(isDark ? 28 : 0);
+  const [shops, setShops] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  // The question the list on screen is the answer to.
+  const [answered, setAnswered] = useState<string | null>(null);
+  const shownQuery = useRef("");
+  const fetchSeq = useRef(0);
 
-  useEffect(() => {
-    toggleX.value = withTiming(isDark ? 28 : 0, { duration: 300 });
-  }, [isDark]);
+  const [showFilters, setShowFilters] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [category, setCategory] = useState("all");
+  const [gender, setGender] = useState("All");
+  const [distance, setDistance] = useState(START_DISTANCE);
+  const search = useSettled(searchText.trim(), 500);
+  const radius = useSettled(distance, 250);
 
-  const animatedToggleStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateX: toggleX.value }],
-    };
-  });
+  const query = useMemo(() => {
+    const params = new URLSearchParams();
+    if (category !== "all") params.append("category", category);
+    if (gender !== "All") params.append("type", SHOP_TYPES[gender] || "all");
+    if (location) {
+      params.append("lat", location.coords.latitude.toString());
+      params.append("lng", location.coords.longitude.toString());
+      // The end of the slider means any distance.
+      if (radius < ANY_DISTANCE) params.append("radius", radius.toString());
+    }
+    if (search) params.append("search", search);
+    return params.toString();
+  }, [category, gender, location, radius, search]);
+
+  const fetchShops = useCallback(
+    async (silent = false) => {
+      // Do not wait for the location; the list loads again when it is there.
+      const seq = ++fetchSeq.current;
+      if (!silent) setLoading(true);
+      try {
+        const res = await api.get(`/shops?${query}`);
+        if (seq !== fetchSeq.current) return;
+        const list: any[] = Array.isArray(res.data) ? res.data : [];
+        setShops(list);
+        shownQuery.current = query;
+        setFailed(false);
+        list.forEach((shop) => rememberShopCover(shop?._id, shop?.image));
+        const covers = list.map((shop) => shop?.image).filter(Boolean);
+        if (covers.length) Image.prefetch(covers).catch(() => {});
+      } catch (e) {
+        if (seq !== fetchSeq.current) return;
+        if (__DEV__) console.log("Error fetching shops:", e);
+        // Salons for another question would only mislead.
+        if (shownQuery.current !== query) setShops([]);
+        setFailed(true);
+      } finally {
+        if (seq === fetchSeq.current) {
+          setAnswered(query);
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [query],
+  );
 
   useFocusEffect(
     useCallback(() => {
       fetchShops(true);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [location, distanceFilter, genderFilter, activeCategory, searchQuery])
+    }, [fetchShops]),
   );
-
-  const shops = rawShops;
-
-  useEffect(() => {
-      const timer = setTimeout(() => setSearchQuery(searchText.trim()), 500);
-      return () => clearTimeout(timer);
-  }, [searchText]);
-
-  const toggleFavorite = async (shopId: string) => {
-    if (!user) return;
-
-    try {
-      const favorites = await toggleFavoriteShop(shopId);
-      const updatedUser = { ...user, favorites };
-      if (token) login(token, updatedUser);
-    } catch (e) {
-      if (__DEV__) console.log("Error toggling favorite:", e);
-      showToast("Could not update favorites", "error");
-    }
-  };
-
-  const fetchShops = async (silent = false) => {
-    // Don't block home on GPS — fetch immediately; attach coords when available
-    const seq = ++fetchSeq.current;
-    if (!silent) setLoading(true);
-    try {
-      const params = new URLSearchParams();
-
-      if (activeCategory !== 'all') params.append('category', activeCategory);
-
-      if (genderFilter !== 'All') {
-          const typeMap: any = { 'Men': 'male', 'Women': 'female', 'Unisex': 'unisex' };
-          params.append('type', typeMap[genderFilter] || 'all');
-      }
-
-      if (location) {
-          params.append('lat', location.coords.latitude.toString());
-          params.append('lng', location.coords.longitude.toString());
-          // The end of the slider means any distance.
-          if (distanceFilter < 10) params.append('radius', distanceFilter.toString());
-      }
-
-      if (searchQuery) {
-          params.append('search', searchQuery);
-      }
-
-      const res = await api.get(`/shops?${params.toString()}`);
-      if (seq !== fetchSeq.current) return;
-      setRawShops(res.data);
-      setFailed(false);
-      const coverUris = (Array.isArray(res.data) ? res.data : [])
-        .map((shop: any) => {
-          if (shop?._id && shop?.image) rememberShopCover(shop._id, shop.image);
-          return shop?.image;
-        })
-        .filter(Boolean);
-      if (coverUris.length) {
-        Image.prefetch(coverUris).catch(() => {});
-      }
-    } catch (e) {
-      if (seq !== fetchSeq.current) return;
-      if (__DEV__) console.log("Error fetching shops:", e);
-      setFailed(true);
-      showToast("Could not load salons", "error");
-    } finally {
-      if (seq === fetchSeq.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -170,446 +156,308 @@ export default function HomeScreen() {
     }
   };
 
+  const updateLocation = async () => {
+    // After a second "no" the phone does not ask again; only its settings help.
+    if (Platform.OS !== "web") {
+      const now = await Location.getForegroundPermissionsAsync().catch(() => null);
+      if (now && !now.granted && !now.canAskAgain) {
+        Linking.openSettings().catch(() => {});
+        return;
+      }
+    }
+    await refreshLocation();
+  };
+
+  const toggleFavorite = async (shopId: string) => {
+    if (!user) return;
+    try {
+      const favorites = await toggleFavoriteShop(shopId);
+      if (token) login(token, { ...user, favorites });
+    } catch (e) {
+      if (__DEV__) console.log("Error toggling favorite:", e);
+      showToast("Could not save this salon", "error");
+    }
+  };
+
+  const openShop = (shop: any) => {
+    rememberShopCover(shop._id, shop.image);
+    router.push({
+      pathname: "/salon/[id]",
+      params: {
+        id: shop._id,
+        name: shop.name,
+        address: shop.address,
+        rating: String(shop.rating ?? 0),
+        reviewCount: String(shop.reviewCount || 0),
+      },
+    });
+  };
+
+  const changed = gender !== "All" || distance !== START_DISTANCE;
+  const resetFilters = () => {
+    setGender("All");
+    setDistance(START_DISTANCE);
+  };
+  const showAll = () => {
+    setSearchText("");
+    setCategory("all");
+    setGender("All");
+    setDistance(ANY_DISTANCE);
+  };
+
+  const pending =
+    answered !== query || distance !== radius || searchText.trim() !== search;
+  const firstLoad = loading || !hasAttemptedLocation;
+  const data = firstLoad && !refreshing ? [] : shops;
+  const nearby = Boolean(location) && distance < ANY_DISTANCE;
+  // A search looks everywhere, so the distance says nothing then.
+  const range = nearby && !searchText.trim() ? ` · within ${distance} km` : "";
+  const locating = isLocating || !hasAttemptedLocation;
+  const place = locating && !location ? "Locating..." : locationName;
+  const count = shops.length;
+
+  const emptyState = () => {
+    if (firstLoad || (pending && !failed)) {
+      return [1, 2, 3].map((key) => <ShopCardSkeleton key={key} />);
+    }
+    if (failed) {
+      return (
+        <Failed title="Salons did not load" onRetry={() => fetchShops()} />
+      );
+    }
+    if (search) {
+      return (
+        <Empty
+          title={`Nothing found for “${search}”`}
+          text="Check the spelling or try another word."
+          action="Clear search"
+          onAction={() => setSearchText("")}
+        />
+      );
+    }
+    if (nearby || gender !== "All" || category !== "all") {
+      return (
+        <Empty
+          title={
+            gender === "All" && category === "all"
+              ? `No salons within ${distance} km`
+              : "No salons match"
+          }
+          text={
+            nearby
+              ? "There may be some further away."
+              : "Try it with fewer filters."
+          }
+          action="Show all salons"
+          onAction={showAll}
+        />
+      );
+    }
+    return (
+      <Empty title="No salons yet" text="New salons will show up here." />
+    );
+  };
+
   return (
-    <View style={[styles.container, { backgroundColor: isDark ? '#000000ff' : '#f8fafc' }]}>
-
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <View style={{ marginBottom: 4 }}>
-             <Logo width={100} height={40} />
-          </View>
-          <TouchableOpacity
-            style={styles.locationRow}
-            onPress={() => refreshLocation()}
-          >
-             <MapPin size={14} color="#f59e0b" fill="#f59e0b" />
-             <Text style={[styles.locationText, { color: isDark ? '#94a3b8' : '#64748b' }]}>
-               {locationName}
-             </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.headerRight}>
-             <TouchableOpacity
-               onPress={toggleTheme}
-               style={[
-                 styles.themeToggle,
-                 {
-                    backgroundColor: isDark ? '#000000ff' : '#f1f5f9',
-                    borderColor: isDark ? '#334155' : '#e2e8f0'
-                 }
-               ]}
-             >
-               <Animated.View style={[
-                 styles.themeIconContainer,
-                 animatedToggleStyle,
-                 {
-                    backgroundColor: isDark ? '#475569' : 'white'
-                 }
-               ]}>
-                  {isDark ? <Moon size={10} color="#fcd34d" /> : <Sun size={10} color="#f59e0b" />}
-               </Animated.View>
-             </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push('/(tabs)/profile')}
-            >
-              <UserAvatar
-                uri={user?.avatar}
-                name={user?.name}
-                size={40}
-                borderRadius={16}
-                borderWidth={2}
-                borderColor={isDark ? '#334155' : 'white'}
-              />
-            </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Main Scroll Content */}
+    <Screen>
       <FlatList
-        data={(loading && !refreshing && rawShops.length === 0) || !hasAttemptedLocation ? [] : shops} // Show empty (triggers skeletons) only on initial load
-        keyExtractor={(item: any) => item._id}
-        renderItem={({ item, index }) => (
+        data={data}
+        keyExtractor={(item) => item._id}
+        renderItem={({ item }) => (
           <ShopCard
             shop={item}
-            index={index}
-            onPress={() => {
-              rememberShopCover(item._id, item.image);
-              router.push({
-                pathname: '/salon/[id]',
-                params: {
-                  id: item._id,
-                  name: item.name,
-                  address: item.address,
-                  rating: String(item.rating ?? 0),
-                  reviewCount: String(item.reviewCount || 0),
-                },
-              });
-            }}
+            onPress={() => openShop(item)}
             isFavorite={user?.favorites?.includes(item._id)}
             onToggleFavorite={toggleFavorite}
           />
         )}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
-        refreshing={refreshing}
-        onRefresh={onRefresh}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.tint}
+          />
+        }
         ListHeaderComponent={
           <>
-            {/* Search Bar */}
-            <View style={styles.searchSection}>
-              <View style={[styles.searchBox, { backgroundColor: isDark ? '#000000ff' : '#ffffff', borderColor: isDark ? '#334155' : '#e2e8f0' }]}>
-                <Search size={18} color={isDark ? '#94a3b8' : '#cbd5e1'} />
-                <TextInput
-                  placeholder="Find a salon or service..."
-                  placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
-                  style={[styles.input, { color: isDark ? 'white' : '#0f172a' }]}
-                  value={searchText}
-                  onChangeText={setSearchText}
-                  accessibilityLabel="Search salons or services"
+            <View style={styles.top}>
+              <View style={styles.logo}>
+                <Logo width={LOGO_WIDTH} height={(LOGO_WIDTH * 200) / 512} />
+              </View>
+              <TouchableOpacity
+                onPress={() => router.push("/(tabs)/profile")}
+                accessibilityRole="button"
+                accessibilityLabel="Your profile"
+              >
+                <UserAvatar uri={user?.avatar} name={user?.name} size={44} />
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={[styles.title, { color: colors.text }]}
+              accessibilityRole="header"
+            >
+              {location ? "Salons near you" : "Find a salon"}
+            </Text>
+            <TouchableOpacity
+              style={styles.place}
+              onPress={updateLocation}
+              disabled={locating}
+              accessibilityRole="button"
+              accessibilityLabel={`${formatPlace(place)}${range}. Update location`}
+            >
+              <MapPin size={16} color={colors.textMuted} />
+              <Text
+                style={[styles.placeText, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                {formatPlace(place)}
+                {range}
+              </Text>
+              {!location && !locating ? (
+                <Text style={[styles.turnOn, { color: colors.text }]}>
+                  {locationName === "Permission Denied"
+                    ? "Turn on"
+                    : "Try again"}
+                </Text>
+              ) : null}
+            </TouchableOpacity>
+
+            <View style={styles.searchRow}>
+              <Field
+                containerStyle={styles.search}
+                left={<Search size={18} color={colors.textMuted} />}
+                right={
+                  searchText ? (
+                    <TouchableOpacity
+                      onPress={() => setSearchText("")}
+                      hitSlop={14}
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear search"
+                    >
+                      <X size={18} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  ) : null
+                }
+                value={searchText}
+                onChangeText={setSearchText}
+                placeholder="Salon or service"
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="search"
+                accessibilityLabel="Search salons or services"
+              />
+              <TouchableOpacity
+                onPress={() => setShowFilters(true)}
+                style={[
+                  styles.filter,
+                  {
+                    backgroundColor: changed
+                      ? colors.buttonBackground
+                      : colors.card,
+                    borderColor: changed
+                      ? colors.buttonBackground
+                      : colors.border,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={changed ? "Filters, in use" : "Filters"}
+              >
+                <SlidersHorizontal
+                  size={20}
+                  color={changed ? colors.buttonText : colors.text}
                 />
-                <ScalePress
-                  onPress={() => setShowFilters(!showFilters)}
-                  style={[styles.filterBtn, showFilters && { backgroundColor: colors.buttonBackground }]}
-                >
-                  <Filter size={18} color={showFilters ? colors.buttonText : (isDark ? '#94a3b8' : '#cbd5e1')} />
-                </ScalePress>
-              </View>
+              </TouchableOpacity>
             </View>
 
-            {/* Collapsible Filters */}
-            {showFilters && (
-              <View style={[styles.filterContainer, { backgroundColor: isDark ? '#000000ff' : 'white', borderColor: isDark ? '#334155' : '#e2e8f0' }]}>
+            <ChipRow>
+              {CATEGORIES.map((item) => (
+                <Chip
+                  key={item.id}
+                  label={item.label}
+                  active={category === item.id}
+                  onPress={() => setCategory(item.id)}
+                />
+              ))}
+            </ChipRow>
 
-                {/* Gender Filter */}
-                <View style={styles.filterGroup}>
-                  <Text style={[styles.filterLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>Gender</Text>
-                  <View style={styles.chipRow}>
-                    {['All', 'Men', 'Women', 'Unisex'].map(g => (
-                      <ScalePress
-                        key={g}
-                        onPress={() => setGenderFilter(g)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: genderFilter === g ? colors.buttonBackground : (isDark ? '#334155' : '#f8fafc'),
-                            borderColor: isDark ? '#334155' : '#e2e8f0'
-                          }
-                        ]}
-                      >
-                        <Text style={[
-                          styles.chipText,
-                          { color: genderFilter === g ? colors.buttonText : (isDark ? '#cbd5e1' : '#64748b') }
-                        ]}>{g}</Text>
-                      </ScalePress>
-                    ))}
-                  </View>
-                </View>
-
-                {/* Distance Filter */}
-                <View style={styles.filterGroup}>
-                  <View style={{flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10}}>
-                     <Text style={[styles.filterLabel, { color: isDark ? '#94a3b8' : '#64748b' }]}>Distance</Text>
-                     <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 12}}>
-                        {distanceFilter === 10 ? 'All' : `< ${distanceFilter} km`}
-                     </Text>
-                  </View>
-                  <View style={[
-                    styles.sliderContainer,
-                    {
-                        backgroundColor: isDark ? '#000000ff' : '#f8fafc',
-                        borderColor: isDark ? '#334155' : '#e2e8f0'
-                    }
-                  ]}>
-                    <Slider
-                      style={{width: '100%', height: 40}}
-                      minimumValue={1}
-                      maximumValue={10}
-                      step={1}
-                      value={distanceFilter}
-                      onValueChange={setDistanceFilter}
-                      minimumTrackTintColor={colors.tint}
-                      maximumTrackTintColor={isDark ? "#334155" : "#e2e8f0"}
-                      thumbTintColor={colors.tint}
-                    />
-                  </View>
-                </View>
-
-              </View>
-            )}
-
-            {/* Categories */}
-            <View style={styles.categoriesSection}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal: 24}}>
-                {CATEGORIES.map((cat) => (
-                  <ScalePress
-                    key={cat.id}
-                    onPress={() => setActiveCategory(cat.id)}
-                    style={[
-                      styles.catChip,
-                      {
-                        backgroundColor: activeCategory === cat.id
-                           ? colors.buttonBackground
-                           : (isDark ? '#000000ff' : '#ffffff'),
-                        borderColor: isDark ? '#334155' : '#e2e8f0'
-                      }
-                    ]}
-                  >
-                    <Text style={[
-                      styles.catText,
-                      { color: activeCategory === cat.id ? colors.buttonText : (isDark ? '#94a3b8' : '#64748b') }
-                    ]}>{cat.label}</Text>
-                  </ScalePress>
-                ))}
-              </ScrollView>
-            </View>
-
-            <View style={styles.listHeader}>
-              <Text style={[styles.heading, { color: isDark ? 'white' : '#0f172a' }]}>Nearby Salons</Text>
+            <View style={styles.gap}>
+              {failed && data.length > 0 ? (
+                <Stale onRetry={() => fetchShops(true)} />
+              ) : null}
             </View>
           </>
         }
-        ListEmptyComponent={
-          loading || !hasAttemptedLocation ? (
-            <View>
-               {[1, 2, 3].map(i => <ShopCardSkeleton key={i} />)}
-            </View>
-          ) : failed ? (
-            <View style={styles.emptyState}>
-              <AlertCircle size={48} color={isDark ? '#334155' : '#cbd5e1'} />
-              <Text style={[styles.emptyText, { color: isDark ? '#94a3b8' : '#64748b' }]}>Could not load salons. Check your connection.</Text>
-              <ScalePress
-                onPress={() => fetchShops()}
-                accessibilityRole="button"
-                style={[styles.retryBtn, { backgroundColor: colors.buttonBackground }]}
-              >
-                <Text style={{ color: colors.buttonText, fontWeight: '700' }}>Try again</Text>
-              </ScalePress>
-            </View>
-          ) : (
-            <View style={styles.emptyState}>
-              <AlertCircle size={48} color={isDark ? '#334155' : '#cbd5e1'} />
-              <Text style={[styles.emptyText, { color: isDark ? '#94a3b8' : '#64748b' }]}>No salons found nearby.</Text>
-
-              <View style={[
-                styles.sliderWrapperOuter,
-                {
-                    backgroundColor: isDark ? '#000000ff' : '#ffffff',
-                    borderColor: isDark ? '#334155' : '#e2e8f0'
-                }
-              ]}>
-                 <View style={{flexDirection: 'row', justifyContent: 'space-between', marginBottom: 10}}>
-                     <Text style={[styles.filterLabel, { color: isDark ? '#94a3b8' : '#64748b', marginBottom: 0 }]}>Increase Range</Text>
-                     <Text style={{color: colors.tint, fontWeight: 'bold', fontSize: 12}}>
-                        {distanceFilter === 10 ? 'All' : `< ${distanceFilter} km`}
-                     </Text>
-                 </View>
-                 <View style={[
-                    styles.sliderContainer,
-                    {
-                        backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                        borderColor: isDark ? '#334155' : '#e2e8f0'
-                    }
-                 ]}>
-                    <Slider
-                      style={{width: '100%', height: 40}}
-                      minimumValue={1}
-                      maximumValue={10}
-                      step={1}
-                      value={distanceFilter}
-                      onValueChange={setDistanceFilter}
-                      minimumTrackTintColor={colors.tint}
-                      maximumTrackTintColor={isDark ? "#334155" : "#e2e8f0"}
-                      thumbTintColor={colors.tint}
-                    />
-                 </View>
-              </View>
-            </View>
-          )
-        }
+        ListEmptyComponent={<>{emptyState()}</>}
       />
 
-    </View>
+      <FilterSheet
+        visible={showFilters}
+        gender={gender}
+        onGender={setGender}
+        distance={distance}
+        onDistance={setDistance}
+        hasLocation={Boolean(location)}
+        onTurnOnLocation={updateLocation}
+        changed={changed}
+        onReset={resetFilters}
+        doneLabel={
+          pending || failed || !count
+            ? "Done"
+            : `Show ${count} ${count === 1 ? "salon" : "salons"}`
+        }
+        onClose={() => setShowFilters(false)}
+      />
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
+  list: { paddingBottom: TAB_BAR_SPACE },
+  top: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 64,
+    paddingHorizontal: 20,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    marginBottom: 20,
+  // The logo has some empty space of its own on the left.
+  logo: { marginLeft: -2 },
+  title: {
+    fontSize: 28,
+    fontWeight: "bold",
+    letterSpacing: -0.4,
+    paddingHorizontal: 20,
+    marginTop: 4,
   },
-  locationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  place: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 20,
     marginBottom: 4,
   },
-  locationText: {
-    fontSize: 12,
-    fontWeight: 'bold',
+  placeText: { flexShrink: 1, fontSize: 15 },
+  turnOn: { fontSize: 15, fontWeight: "600", marginLeft: 6 },
+  searchRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 20,
+    marginBottom: 12,
   },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  themeToggle: {
-    width: 56,
-    height: 28,
+  search: { flex: 1 },
+  filter: {
+    width: 50,
+    height: 50,
     borderRadius: 14,
     borderWidth: 1,
-    padding: 2,
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
-  themeIconContainer: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 1,
-    elevation: 2,
-  },
-
-  // Search
-  searchSection: {
-    paddingHorizontal: 24,
-    marginBottom: 16,
-  },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 12,
-  },
-  input: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  filterBtn: {
-    padding: 6,
-    borderRadius: 8,
-  },
-
-  // Filters
-  filterContainer: {
-    marginHorizontal: 24,
-    marginBottom: 24,
-    padding: 16,
-    borderRadius: 24,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  filterGroup: {
-    marginBottom: 16,
-  },
-  filterLabel: {
-    fontSize: 10,
-    fontWeight: 'bold',
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    marginBottom: 8,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 9,
-  },
-  chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 70,
-  },
-  chipText: {
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-
-  // Categories
-  categoriesSection: {
-    marginBottom: 24,
-  },
-  catChip: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 16,
-    marginRight: 12,
-    borderWidth: 1,
-    minWidth: 80,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  catText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-
-  listHeader: {
-    paddingHorizontal: 24,
-    marginBottom: 16,
-  },
-  heading: {
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  listContent: {
-    paddingBottom: 100, // Space for bottom nav
-  },
-  emptyState: {
-    alignItems: 'center',
-    marginTop: 40,
-    opacity: 1,
-    width: '100%'
-  },
-  retryBtn: { marginTop: 16, minHeight: 44, paddingHorizontal: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  emptyText: {
-    marginTop: 12,
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  sliderContainer: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  sliderWrapperOuter: {
-     width: '100%',
-     paddingHorizontal: 20,
-     paddingVertical: 20,
-     marginTop: 20,
-     marginHorizontal: 24,
-     borderRadius: 16,
-     borderWidth: 1,
-     // Center wrapper in parent
-     alignSelf: 'center',
-     maxWidth: width - 48
-  }
-
+  gap: { minHeight: 16, justifyContent: "center" },
 });

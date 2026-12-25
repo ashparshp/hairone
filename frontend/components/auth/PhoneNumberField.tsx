@@ -1,11 +1,12 @@
-import React, { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { Spacing } from "../../constants/Spacing";
+import { Field } from "../ui/Kit";
 
 type PhoneNumberFieldProps = {
   value: string;
   onChangeText: (text: string) => void;
+  error?: string;
   editable?: boolean;
   autoFocus?: boolean;
   onSubmitEditing?: () => void;
@@ -14,66 +15,39 @@ type PhoneNumberFieldProps = {
 export default function PhoneNumberField({
   value,
   onChangeText,
+  error,
   editable = true,
   autoFocus = false,
   onSubmitEditing,
 }: PhoneNumberFieldProps) {
-  const { colors, theme } = useTheme();
-  const [focused, setFocused] = useState(false);
-  const isDark = theme === "dark";
+  const { colors } = useTheme();
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: isDark ? colors.surfaceSoft : "#F3F4F6",
-          borderColor: focused ? colors.tint : "transparent",
-        },
-      ]}
-    >
-      <Text style={[styles.prefix, { color: colors.text }]}>+91</Text>
-      <TextInput
-        style={[styles.input, { color: colors.text }]}
-        placeholder="Enter mobile number"
-        placeholderTextColor={colors.textMuted}
-        keyboardType="phone-pad"
-        value={value}
-        onChangeText={onChangeText}
-        editable={editable}
-        autoFocus={autoFocus}
-        returnKeyType="done"
-        onSubmitEditing={onSubmitEditing}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        textContentType="telephoneNumber"
-        autoComplete="tel"
-        accessibilityLabel="Mobile number"
-      />
-    </View>
+    <Field
+      label="Mobile number"
+      error={error}
+      left={
+        <View style={styles.left}>
+          <Text style={[styles.prefix, { color: colors.text }]}>+91</Text>
+          <View style={[styles.line, { backgroundColor: colors.border }]} />
+        </View>
+      }
+      placeholder="10-digit number"
+      keyboardType="phone-pad"
+      value={value}
+      onChangeText={onChangeText}
+      editable={editable}
+      autoFocus={autoFocus}
+      returnKeyType="done"
+      onSubmitEditing={onSubmitEditing}
+      textContentType="telephoneNumber"
+      autoComplete="tel"
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 14,
-    borderWidth: 1.5,
-    minHeight: 56,
-    overflow: "hidden",
-  },
-  prefix: {
-    fontSize: 16,
-    fontWeight: "700",
-    paddingLeft: Spacing.lg,
-  },
-  input: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "500",
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.lg,
-  },
+  left: { flexDirection: "row", alignItems: "center", gap: 12, marginRight: 2 },
+  prefix: { fontSize: 16, fontWeight: "600" },
+  line: { width: 1, height: 22 },
 });
-

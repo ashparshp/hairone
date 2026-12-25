@@ -1,47 +1,57 @@
 import React from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { Spacing } from "../../constants/Spacing";
+import { AppSwitch, type KitIcon } from "../ui/Kit";
 
 type SwitchRowProps = {
   title: string;
-  text: string;
+  text?: string;
+  icon?: KitIcon;
   value: boolean;
   onChange: (value: boolean) => void;
+  style?: StyleProp<ViewStyle>;
 };
 
 /** The whole row is the switch, so it is easy to hit. */
-export function SwitchRow({ title, text, value, onChange }: SwitchRowProps) {
+export function SwitchRow({
+  title,
+  text,
+  icon: Icon,
+  value,
+  onChange,
+  style,
+}: SwitchRowProps) {
   const { colors } = useTheme();
   return (
     <Pressable
-      style={styles.row}
+      style={[styles.row, style]}
       onPress={() => onChange(!value)}
       accessibilityRole="switch"
       aria-checked={value}
       accessibilityLabel={title}
       accessibilityHint={text}
     >
+      {Icon ? <Icon size={20} color={colors.text} /> : null}
       <View style={styles.text}>
         <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-        <Text style={[styles.sub, { color: colors.textMuted }]}>{text}</Text>
+        {text ? (
+          <Text style={[styles.sub, { color: colors.textMuted }]}>{text}</Text>
+        ) : null}
       </View>
       <View
         pointerEvents="none"
         aria-hidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Switch
-          value={value}
-          trackColor={{
-            false: colors.surfaceStrong,
-            true: colors.statusSuccess,
-          }}
-          thumbColor="#ffffff"
-          // The browser has its own name for the colour when it is on.
-          {...{ activeThumbColor: "#ffffff" }}
-          tabIndex={-1}
-        />
+        <AppSwitch label={title} value={value} onChange={onChange} />
       </View>
     </Pressable>
   );
@@ -51,8 +61,8 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.lg,
-    minHeight: 64,
+    gap: Spacing.md,
+    minHeight: 60,
     paddingHorizontal: Spacing.xl,
     paddingVertical: 14,
   },

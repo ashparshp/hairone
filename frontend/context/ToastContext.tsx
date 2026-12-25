@@ -6,7 +6,6 @@ import React, {
   useRef,
 } from "react";
 import {
-  View,
   Text,
   StyleSheet,
   Animated,
@@ -16,7 +15,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react-native";
 import { useTheme } from "./ThemeContext";
-import { Spacing } from "../constants/Spacing";
 
 type ToastType = "success" | "error" | "info";
 
@@ -28,12 +26,6 @@ interface ToastContextData {
 const ToastContext = createContext<ToastContextData>({} as ToastContextData);
 
 export const useToast = () => useContext(ToastContext);
-
-const TITLES: Record<ToastType, string> = {
-  success: "Success",
-  error: "Something went wrong",
-  info: "Info",
-};
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
   const { colors } = useTheme();
@@ -104,14 +96,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
       ? colors.statusSuccess
       : type === "error"
         ? colors.statusDanger
-        : colors.statusInfo;
-
-  const softBg =
-    type === "success"
-      ? colors.statusSuccessSoft
-      : type === "error"
-        ? colors.statusDangerSoft
-        : "rgba(59, 130, 246, 0.14)";
+        : colors.textMuted;
 
   const Icon =
     type === "success"
@@ -138,7 +123,9 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
           <Pressable
             onPress={hideToast}
             accessibilityRole="button"
-            accessibilityLabel="Dismiss notification"
+            accessibilityLabel={message}
+            accessibilityHint="Tap to close"
+            accessibilityLiveRegion="polite"
             style={({ pressed }) => [
               styles.toast,
               {
@@ -148,34 +135,23 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
                 ...Platform.select({
                   ios: {
                     shadowColor: colors.shadow,
-                    shadowOffset: { width: 0, height: 8 },
-                    shadowOpacity: 0.14,
-                    shadowRadius: 16,
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.08,
+                    shadowRadius: 12,
                   },
-                  android: { elevation: 10 },
+                  android: { elevation: 4 },
                 }),
               },
             ]}
           >
-            <View style={[styles.iconWrap, { backgroundColor: softBg }]}>
-              <Icon size={18} color={accent} strokeWidth={2.4} />
-            </View>
-
-            <View style={styles.copy}>
-              <Text style={[styles.title, { color: colors.text }]}>
-                {TITLES[type]}
-              </Text>
-              <Text
-                style={[styles.message, { color: colors.textMuted }]}
-                numberOfLines={3}
-              >
-                {message}
-              </Text>
-            </View>
-
-            <View style={[styles.dismiss, { backgroundColor: colors.surfaceSoft }]}>
-              <X size={14} color={colors.textMuted} strokeWidth={2.5} />
-            </View>
+            <Icon size={20} color={accent} />
+            <Text
+              style={[styles.message, { color: colors.text }]}
+              numberOfLines={5}
+            >
+              {message}
+            </Text>
+            <X size={18} color={colors.textMuted} />
           </Pressable>
         </Animated.View>
       ) : null}
@@ -186,45 +162,19 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
 const styles = StyleSheet.create({
   wrap: {
     position: "absolute",
-    left: Spacing.lg,
-    right: Spacing.lg,
+    left: 20,
+    right: 20,
     zIndex: 9999,
   },
   toast: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.md,
+    gap: 12,
+    minHeight: 52,
     paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     borderRadius: 18,
     borderWidth: 1,
   },
-  iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  copy: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    fontSize: 14,
-    fontWeight: "800",
-    letterSpacing: -0.2,
-  },
-  message: {
-    fontSize: 13,
-    fontWeight: "500",
-    lineHeight: 18,
-  },
-  dismiss: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  message: { flex: 1, fontSize: 15, lineHeight: 20, fontWeight: "500" },
 });

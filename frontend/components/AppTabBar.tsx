@@ -104,6 +104,14 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
       pointerEvents="box-none"
       style={[styles.wrap, { paddingBottom: bottomPad }, style]}
     >
+      {/* Keeps the list from showing in the strip under the bar. */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.under,
+          { height: bottomPad + 32, backgroundColor: colors.background },
+        ]}
+      />
       <View
         style={[
           styles.bar,
@@ -113,11 +121,11 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
             ...Platform.select({
               ios: {
                 shadowColor: colors.shadow,
-                shadowOffset: { width: 0, height: 8 },
-                shadowOpacity: 0.1,
-                shadowRadius: 16,
+                shadowOffset: { width: 0, height: 4 },
+                shadowOpacity: 0.06,
+                shadowRadius: 12,
               },
-              android: { elevation: 10 },
+              android: { elevation: 3 },
             }),
           },
         ]}
@@ -128,7 +136,7 @@ export function AppTabBar({ state, navigation, tabs, style }: AppTabBarProps) {
         {tabs.map((item, index) => {
           const isActive = item.routeName === selectedRoute;
           const Icon = item.icon;
-          const color = isActive ? colors.tint : colors.iconInactive;
+          const color = isActive ? colors.tint : colors.textMuted;
 
           const onPress = () => {
             if (item.routeName === selectedRoute) return;
@@ -231,6 +239,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     zIndex: 50,
   },
+  under: { position: "absolute", left: 0, right: 0, bottom: 0 },
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -246,7 +255,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: 3,
     minHeight: 48,
     zIndex: 1,
   },
@@ -254,18 +263,17 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: -7,
     left: 14,
-    minWidth: 19,
-    height: 19,
+    minWidth: 20,
+    height: 20,
     borderRadius: 10,
     borderWidth: 2,
     paddingHorizontal: 3,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { fontSize: 10, lineHeight: 13, fontWeight: "700" },
+  badgeText: { fontSize: 12, lineHeight: 15, fontWeight: "700" },
   label: {
-    fontSize: 10,
-    letterSpacing: 0.1,
+    fontSize: 12,
     textAlign: "center",
     width: "100%",
   },

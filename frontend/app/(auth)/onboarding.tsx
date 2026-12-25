@@ -6,15 +6,14 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Camera, Mail, User } from 'lucide-react-native';
-import { FadeInView } from '../../components/AnimatedViews';
+import { Camera } from 'lucide-react-native';
+import { Button, Chip, Field } from '../../components/ui/Kit';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -24,13 +23,15 @@ import api from '../../services/api';
 export default function OnboardingScreen() {
   const { user, token, login, dismissOnboarding } = useAuth();
   const router = useRouter();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const { showToast } = useToast();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [nameError, setNameError] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [saving, setSaving] = useState(false);
   const [skipping, setSkipping] = useState(false);
 
@@ -75,12 +76,12 @@ export default function OnboardingScreen() {
   const handleContinue = async () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      showToast('Please enter your name', 'error');
+      setNameError('Please enter your name');
       return;
     }
 
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      showToast('Please enter a valid email', 'error');
+      setEmailError('Please enter a valid email');
       return;
     }
 
@@ -116,250 +117,161 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardView}
+    <SafeAreaView
+      style={[styles.fill, { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.fill}
+      >
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            onPress={handleSkip}
+            disabled={skipping || saving}
+            style={styles.skip}
+            accessibilityRole="button"
+            accessibilityLabel="Skip"
+          >
+            {skipping ? (
+              <ActivityIndicator color={colors.textMuted} size="small" />
+            ) : (
+              <Text style={[styles.link, { color: colors.textMuted }]}>Skip</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={styles.topBar}>
-            <View style={{ flex: 1 }} />
-            <TouchableOpacity
-              onPress={handleSkip}
-              disabled={skipping || saving}
-              style={styles.skipBtn}
-            >
-              {skipping ? (
-                <ActivityIndicator color={colors.textMuted} size="small" />
-              ) : (
-                <Text style={[styles.skipText, { color: colors.textMuted }]}>Skip</Text>
+          <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
+            Set up your profile
+          </Text>
+          <Text style={[styles.text, { color: colors.textMuted }]}>
+            Salons see your name when you book.
+          </Text>
+
+          <TouchableOpacity
+            onPress={pickImage}
+            style={styles.photo}
+            accessibilityRole="button"
+            accessibilityLabel={avatar ? 'Change photo' : 'Add a photo, optional'}
+          >
+            {avatar ? (
+              <UserAvatar uri={avatar} name={name} size={PHOTO} />
+            ) : (
+              <View
+                style={[
+                  styles.noPhoto,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                ]}
+              >
+                <Camera size={24} color={colors.textMuted} />
+              </View>
+            )}
+            <View style={styles.photoText}>
+              <Text style={[styles.link, { color: colors.text }]}>
+                {avatar ? 'Change photo' : 'Add a photo'}
+              </Text>
+              {avatar ? null : (
+                <Text style={[styles.optional, { color: colors.textMuted }]}>Optional</Text>
               )}
-            </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+
+          <Field
+            label="Name"
+            value={name}
+            onChangeText={(text) => {
+              setName(text);
+              setNameError('');
+            }}
+            error={nameError}
+            placeholder="Your name"
+            autoCapitalize="words"
+            autoComplete="name"
+            textContentType="name"
+            containerStyle={styles.field}
+          />
+          <Field
+            label="Email (optional)"
+            value={email}
+            onChangeText={(text) => {
+              setEmail(text);
+              setEmailError('');
+            }}
+            error={emailError}
+            placeholder="you@example.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            textContentType="emailAddress"
+            containerStyle={styles.field}
+          />
+
+          <Text style={[styles.label, { color: colors.text }]}>Gender</Text>
+          <View style={styles.genderRow}>
+            {GENDERS.map((option) => (
+              <Chip
+                key={option.key}
+                label={option.label}
+                active={gender === option.key}
+                onPress={() => setGender(option.key)}
+                style={styles.gender}
+              />
+            ))}
           </View>
 
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <FadeInView>
-              <Text style={[styles.title, { color: colors.text }]}>Set up your profile</Text>
-              <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-                Tell us a bit about yourself so salons can recognize you.
-              </Text>
-
-              <View style={styles.avatarSection}>
-                <TouchableOpacity onPress={pickImage} style={styles.avatarPicker}>
-                  <UserAvatar
-                    uri={avatar}
-                    name={name}
-                    size={108}
-                    borderWidth={2}
-                    borderColor={colors.border}
-                  />
-                  <View
-                    style={[
-                      styles.camIcon,
-                      {
-                        backgroundColor: colors.buttonBackground,
-                        borderColor: colors.background,
-                      },
-                    ]}
-                  >
-                    <Camera size={16} color={colors.buttonText} />
-                  </View>
-                </TouchableOpacity>
-                <Text style={[styles.avatarHint, { color: colors.textMuted }]}>
-                  Add a profile photo (optional)
-                </Text>
-              </View>
-
-              <Text style={[styles.label, { color: colors.textMuted }]}>Full Name</Text>
-              <View
-                style={[
-                  styles.inputContainer,
-                  {
-                    backgroundColor: theme === 'dark' ? '#0f172a' : '#f8fafc',
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <User size={20} color={colors.textMuted} style={{ marginLeft: 12 }} />
-                <TextInput
-                  style={[styles.input, { color: colors.text }]}
-                  value={name}
-                  onChangeText={setName}
-                  placeholder="Your name"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="words"
-                />
-              </View>
-
-              <Text style={[styles.label, { color: colors.textMuted }]}>Email (optional)</Text>
-              <View
-                style={[
-                  styles.inputContainer,
-                  {
-                    backgroundColor: theme === 'dark' ? '#0f172a' : '#f8fafc',
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Mail size={20} color={colors.textMuted} style={{ marginLeft: 12 }} />
-                <TextInput
-                  style={[styles.input, { color: colors.text }]}
-                  value={email}
-                  onChangeText={setEmail}
-                  placeholder="you@example.com"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </View>
-
-              <Text style={[styles.label, { color: colors.textMuted }]}>Gender</Text>
-              <View style={styles.genderRow}>
-                {(['male', 'female', 'other'] as const).map((option) => (
-                  <TouchableOpacity
-                    key={option}
-                    style={[
-                      styles.genderChip,
-                      {
-                        backgroundColor: gender === option ? colors.tint : 'transparent',
-                        borderColor: gender === option ? colors.tint : colors.border,
-                      },
-                    ]}
-                    onPress={() => setGender(option)}
-                  >
-                    <Text
-                      style={{
-                        color: gender === option ? '#0f172a' : colors.text,
-                        fontWeight: 'bold',
-                        textTransform: 'capitalize',
-                      }}
-                    >
-                      {option}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <TouchableOpacity
-                style={[styles.continueBtn, { backgroundColor: colors.buttonBackground, opacity: saving ? 0.85 : 1 }]}
-                onPress={handleContinue}
-                disabled={saving || skipping}
-              >
-                {saving ? (
-                  <ActivityIndicator color={colors.buttonText} />
-                ) : (
-                  <Text style={[styles.continueBtnText, { color: colors.buttonText }]}>Continue</Text>
-                )}
-              </TouchableOpacity>
-            </FadeInView>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </View>
+          <Button
+            label="Continue"
+            onPress={handleContinue}
+            busy={saving}
+            disabled={skipping}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
+const PHOTO = 72;
+
+const GENDERS = [
+  { key: 'male', label: 'Male' },
+  { key: 'female', label: 'Female' },
+  { key: 'other', label: 'Other' },
+] as const;
+
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  safeArea: { flex: 1 },
-  keyboardView: { flex: 1 },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  fill: { flex: 1 },
+  topBar: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 20 },
+  skip: { minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  link: { fontSize: 16, fontWeight: '600' },
+  content: {
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
     paddingHorizontal: 20,
     paddingTop: 8,
-  },
-  skipBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    minWidth: 48,
-    alignItems: 'flex-end',
-  },
-  skipText: {
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
     paddingBottom: 32,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 15,
-    lineHeight: 22,
-    marginBottom: 28,
-  },
-  avatarSection: {
-    alignItems: 'center',
-    marginBottom: 28,
-  },
-  avatarPicker: {
-    position: 'relative',
-  },
-  camIcon: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-  },
-  avatarHint: {
-    marginTop: 12,
-    fontSize: 13,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 8,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    marginBottom: 20,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
-    fontSize: 16,
-  },
-  genderRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 28,
-  },
-  genderChip: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 12,
+  title: { fontSize: 28, fontWeight: 'bold', letterSpacing: -0.4 },
+  text: { fontSize: 15, lineHeight: 21, marginTop: 6 },
+  photo: { flexDirection: 'row', alignItems: 'center', gap: 16, marginVertical: 24 },
+  noPhoto: {
+    width: PHOTO,
+    height: PHOTO,
+    borderRadius: PHOTO / 2,
     borderWidth: 1,
     alignItems: 'center',
-  },
-  continueBtn: {
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 52,
   },
-  continueBtnText: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  photoText: { flex: 1 },
+  optional: { fontSize: 14, marginTop: 2 },
+  field: { marginBottom: 20 },
+  label: { fontSize: 14, fontWeight: '600', marginBottom: 8 },
+  genderRow: { flexDirection: 'row', gap: 8, marginBottom: 32 },
+  gender: { flex: 1, minHeight: 50, borderRadius: 14, paddingHorizontal: 8 },
 });

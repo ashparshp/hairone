@@ -1,22 +1,21 @@
 import React, { useCallback } from "react";
-import {
-  Linking,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
-import { Bell, BellOff, ChevronLeft } from "lucide-react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Bell, BellOff } from "lucide-react-native";
 import { SwitchRow } from "../components/notifications/SwitchRow";
 import { useMessageSettings } from "../components/notifications/useMessageSettings";
+import {
+  Button,
+  Group,
+  Header,
+  ListSkeleton,
+  Screen,
+  Section,
+} from "../components/ui/Kit";
 import { useAuth } from "../context/AuthContext";
 import { useNotifications } from "../context/NotificationsContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
-import { Spacing } from "../constants/Spacing";
 import type { PushPermission } from "../services/notifications";
 
 const getStatus = (permission: PushPermission, isOwner: boolean) => {
@@ -62,11 +61,6 @@ export default function NotificationsScreen() {
   const isOwner = user?.role === "owner";
   const status = permission ? getStatus(permission, isOwner) : null;
   const StatusIcon = permission === "on" ? Bell : BellOff;
-  const card = {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-  };
-
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)/profile" as any);
@@ -78,136 +72,80 @@ export default function NotificationsScreen() {
     );
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      edges={["top"]}
-    >
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={goBack}
-          style={styles.back}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          <ChevronLeft size={26} color={colors.text} />
-        </TouchableOpacity>
-        <Text
-          style={[styles.headerTitle, { color: colors.text }]}
-          accessibilityRole="header"
-        >
-          Notifications
-        </Text>
-      </View>
-
+    <Screen>
+      <Header title="Notifications" onBack={goBack} />
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
         {features && status ? (
           <>
-            <View style={[styles.card, styles.cardBody, card]}>
-              <View style={styles.titleRow}>
-                <StatusIcon
-                  size={20}
-                  color={permission === "on" ? colors.tint : colors.textMuted}
-                />
-                <Text style={[styles.title, { color: colors.text }]}>
-                  {status.title}
-                </Text>
-              </View>
-              <Text style={[styles.text, { color: colors.textMuted }]}>
-                {status.text}
-              </Text>
-              {status.button ? (
-                <TouchableOpacity
-                  style={[
-                    styles.button,
-                    { backgroundColor: colors.buttonBackground },
-                  ]}
-                  onPress={permission === "ask" ? turnOn : openSettings}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[styles.buttonText, { color: colors.buttonText }]}
-                  >
-                    {status.button}
+            <Group>
+              <View style={styles.status}>
+                <View style={styles.titleRow}>
+                  <StatusIcon
+                    size={20}
+                    color={
+                      permission === "on"
+                        ? colors.statusSuccess
+                        : colors.textMuted
+                    }
+                  />
+                  <Text style={[styles.title, { color: colors.text }]}>
+                    {status.title}
                   </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+                </View>
+                <Text style={[styles.text, { color: colors.textMuted }]}>
+                  {status.text}
+                </Text>
+                {status.button ? (
+                  <Button
+                    label={status.button}
+                    onPress={permission === "ask" ? turnOn : openSettings}
+                    style={styles.button}
+                  />
+                ) : null}
+              </View>
+            </Group>
 
             {user?.role === "user" ? (
               <>
-                <Text style={[styles.section, { color: colors.text }]}>
-                  What you get
-                </Text>
-                <View style={[styles.card, card]}>
+                <Section title="What you get" />
+                <Group>
                   {features.whatsapp ? (
-                    <View
-                      style={{
-                        borderBottomWidth: 1,
-                        borderBottomColor: colors.border,
-                      }}
-                    >
-                      <SwitchRow
-                        title="Booking updates on WhatsApp"
-                        text={`Sent to ${user.phone}`}
-                        value={whatsapp}
-                        onChange={(value) => change("whatsapp", value)}
-                      />
-                    </View>
+                    <SwitchRow
+                      title="Booking updates on WhatsApp"
+                      text={`Sent to ${user.phone}`}
+                      value={whatsapp}
+                      onChange={(value) => change("whatsapp", value)}
+                      style={styles.row}
+                    />
                   ) : null}
                   <SwitchRow
                     title="Haircut reminder"
                     text="About 4 weeks after your last visit"
                     value={haircuts}
                     onChange={(value) => change("haircuts", value)}
+                    style={styles.row}
                   />
-                </View>
+                </Group>
               </>
             ) : null}
           </>
-        ) : null}
+        ) : (
+          <ListSkeleton rows={2} />
+        )}
       </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 56,
-    paddingLeft: Spacing.sm,
-    paddingRight: Spacing.xl,
-    marginBottom: Spacing.sm,
-  },
-  back: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: { flex: 1, fontSize: 18, fontWeight: "700" },
-  scroll: { paddingHorizontal: Spacing.xl, paddingBottom: 40 },
-  card: { borderWidth: 1, borderRadius: 20, overflow: "hidden" },
-  cardBody: { paddingVertical: 18, paddingHorizontal: Spacing.xl },
+  scroll: { paddingTop: 8, paddingBottom: 40 },
+  status: { padding: 16 },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
-  text: { fontSize: 14, lineHeight: 20, marginTop: Spacing.xs },
-  button: {
-    minHeight: 50,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: Spacing.lg,
-  },
-  buttonText: { fontSize: 16, fontWeight: "700" },
-  section: {
-    fontSize: 15,
-    fontWeight: "700",
-    marginTop: Spacing.xxl,
-    marginBottom: 10,
-  },
+  text: { fontSize: 14, lineHeight: 20, marginTop: 6 },
+  button: { marginTop: 16 },
+  row: { paddingHorizontal: 16 },
 });

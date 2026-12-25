@@ -1,44 +1,35 @@
 import { useFocusEffect, useRouter } from "expo-router";
+import { Plus, Scissors, Store, TrendingUp } from "lucide-react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Briefcase,
-  Calendar,
-  Clock,
-  RotateCcw,
-  Scissors,
-  Settings,
-  ShieldAlert,
-  Store,
-  TrendingUp,
-  User,
-  UserPlus,
-} from "lucide-react-native";
-import React, { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
   Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
-import { FadeInView } from "../../components/AnimatedViews";
 import { OwnerNotificationCard } from "../../components/notifications/NotificationCards";
+import { Rating } from "../../components/home/Rating";
+import { TodayCard } from "../../components/owner/TodayCard";
+import type { Visit } from "../../components/owner/visits";
 import {
-  OWNER_ACTION_COLORS,
-  OwnerCard,
-  OwnerGridAction,
-  OwnerHeroCard,
-  OwnerRatingBadge,
-  OwnerScreen,
-  OwnerSectionHeader,
-  OwnerStatusBadge,
-  ownerStyles,
-} from "../../components/owner/OwnerUI";
+  Button,
+  Empty,
+  Failed,
+  Group,
+  Header,
+  ListSkeleton,
+  Row,
+  Screen,
+  Section,
+  Stale,
+  TAB_BAR_SPACE,
+} from "../../components/ui/Kit";
+import { UserAvatar } from "../../components/UserAvatar";
 import { useAuth } from "../../context/AuthContext";
+import { useNotifications } from "../../context/NotificationsContext";
 import { useTheme } from "../../context/ThemeContext";
-import { Spacing } from "../../constants/Spacing";
 import api from "../../services/api";
 import type { Barber } from "../../types";
 import { getIndiaDay, parseDay } from "../../utils/date";
@@ -68,20 +59,36 @@ const isDayOff = (barber: any) => {
 };
 
 const getDuty = (barber: any) => {
-  if (!barber.isAvailable) return "Off";
+  if (!barber.isAvailable) return "Not working";
   return isDayOff(barber) ? "Day off" : "On duty";
 };
 
 export default function DashboardScreen() {
   const { user, refreshUser } = useAuth();
+  const { news } = useNotifications();
   const { colors } = useTheme();
   const router = useRouter();
   const shopId = getMyShopId(user);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [shop, setShop] = useState<any>(null);
+  // null when they could not be loaded.
+  const [visits, setVisits] = useState<Visit[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+
+  const fetchVisits = useCallback(async () => {
+    if (!shopId) return;
+    try {
+      const res = await api.get(
+        `/bookings/shop/${shopId}?startDate=${getIndiaDay()}`,
+      );
+      setVisits(res.data || []);
+    } catch (e) {
+      console.log(e);
+      setVisits(null);
+    }
+  }, [shopId]);
 
   const fetchShopData = useCallback(async () => {
     if (!shopId) {
@@ -89,6 +96,7 @@ export default function DashboardScreen() {
       return;
     }
     setLoadFailed(false);
+    const visitsLoaded = fetchVisits();
     try {
       const res = await api.get(`/shops/${shopId}`);
       setShop(res.data.shop);
@@ -96,12 +104,12 @@ export default function DashboardScreen() {
     } catch (e) {
       console.log(e);
       setLoadFailed(true);
-      Alert.alert("Error", "Could not load shop data. Please try again.");
     } finally {
+      await visitsLoaded;
       setLoading(false);
       setRefreshing(false);
     }
-  }, [shopId]);
+  }, [shopId, fetchVisits]);
 
   useFocusEffect(
     useCallback(() => {
@@ -110,482 +118,236 @@ export default function DashboardScreen() {
     }, [fetchShopData, refreshUser]),
   );
 
+  // A notification about a booking arrived while the dashboard is open.
+  const seenNews = useRef(news);
+  useEffect(() => {
+    if (seenNews.current === news) return;
+    seenNews.current = news;
+    fetchVisits();
+  }, [news, fetchVisits]);
+
   const onRefresh = () => {
     setRefreshing(true);
     fetchShopData();
   };
 
+  const retry = () => {
+    setLoading(true);
+    fetchShopData();
+  };
+
+  const go = (path: string) => router.push(path as any);
+
   const waitingForShop = !shop && !!shopId && !loadFailed;
 
   if (loading || (waitingForShop && user?.applicationStatus !== "suspended")) {
     return (
-      <OwnerScreen>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.tint} />
-        </View>
-      </OwnerScreen>
+      <Screen>
+        <Header title="My shop" />
+        <ListSkeleton />
+      </Screen>
     );
   }
 
-  // @ts-ignore
   if (user?.applicationStatus === "suspended") {
     const handleReapply = async () => {
       try {
         setLoading(true);
-        // @ts-ignore
         await api.post("/admin/reapply");
         Alert.alert(
-          "Submitted",
-          "Re-application submitted. Please wait for admin approval.",
+          "Request sent",
+          "We will look at your shop again and let you know.",
         );
         await refreshUser();
         fetchShopData();
       } catch {
-        Alert.alert("Error", "Failed to reapply");
+        Alert.alert("Not sent", "Your request was not sent. Please try again.");
       } finally {
         setLoading(false);
       }
     };
 
     return (
-      <OwnerScreen>
-        <View style={styles.welcomeContainer}>
-          <View style={styles.welcomeContent}>
-            <View
-              style={[
-                styles.iconCircle,
-                { backgroundColor: colors.statusDangerSoft },
-              ]}
-            >
-              <ShieldAlert size={44} color={colors.statusDanger} />
-            </View>
-            <Text style={[styles.welcomeTitle, { color: colors.text }]}>
-              Account Suspended
+      <Screen>
+        <Header title="My shop" />
+        <Group>
+          <View style={styles.message}>
+            <Text style={[styles.messageTitle, { color: colors.text }]}>
+              Your shop is suspended
             </Text>
-            <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
-              Your shop has been suspended by the administrator.
+            <Text style={[styles.messageText, { color: colors.textMuted }]}>
+              Customers cannot find or book it now. You can ask us to look at it
+              again.
             </Text>
-            {/* @ts-ignore */}
-            {user?.suspensionReason ? (
-              <View
-                style={[
-                  styles.reasonBox,
-                  {
-                    backgroundColor: colors.statusDangerSoft,
-                    borderColor: colors.statusDangerBorder,
-                  },
-                ]}
-              >
-                <Text style={[styles.reasonLabel, { color: colors.statusDanger }]}>
-                  Reason
-                </Text>
-                {/* @ts-ignore */}
-                <Text style={[styles.reasonText, { color: colors.statusDanger }]}>
-                  {user.suspensionReason}
-                </Text>
-              </View>
-            ) : null}
-            <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
-              onPress={handleReapply}
-            >
-              <RotateCcw size={18} color={colors.buttonText} />
-              <Text
-                style={[
-                  styles.primaryCtaText,
-                  { color: colors.buttonText },
-                ]}
-              >
-                Request Review
-              </Text>
-            </TouchableOpacity>
           </View>
-        </View>
-      </OwnerScreen>
+          {user.suspensionReason ? (
+            <View style={styles.message}>
+              <Text style={[styles.messageText, { color: colors.textMuted }]}>
+                Reason
+              </Text>
+              <Text style={[styles.messageText, { color: colors.text }]}>
+                {user.suspensionReason}
+              </Text>
+            </View>
+          ) : null}
+        </Group>
+        <Button
+          label="Ask for a review"
+          onPress={handleReapply}
+          style={styles.review}
+        />
+      </Screen>
     );
   }
 
   if (!shop && shopId) {
     return (
-      <OwnerScreen>
-        <View style={styles.welcomeContainer}>
-          <View style={styles.welcomeContent}>
-            <Text style={[styles.welcomeTitle, { color: colors.text }]}>
-              Could not load your shop
-            </Text>
-            <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
-              Your shop is safe. Check your connection and try again.
-            </Text>
-            <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
-              onPress={() => {
-                setLoading(true);
-                fetchShopData();
-              }}
-            >
-              <RotateCcw size={18} color={colors.buttonText} />
-              <Text
-                style={[
-                  styles.primaryCtaText,
-                  { color: colors.buttonText },
-                ]}
-              >
-                Try Again
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </OwnerScreen>
+      <Screen>
+        <Header title="My shop" />
+        <Failed title="Your shop did not load" onRetry={retry} />
+      </Screen>
     );
   }
 
   if (!shop) {
     return (
-      <OwnerScreen>
-        <View style={styles.welcomeContainer}>
-          <View style={styles.welcomeContent}>
-            <View
-              style={[
-                styles.iconCircle,
-                { backgroundColor: "rgba(245, 158, 11, 0.12)" },
-              ]}
-            >
-              <Briefcase size={44} color={colors.tint} />
-            </View>
-            <Text style={[styles.welcomeTitle, { color: colors.text }]}>
-              Welcome Partner
-            </Text>
-            {!!user?.businessName && (
-              <Text style={[styles.businessName, { color: colors.text }]}>
-                {user.businessName}
-              </Text>
-            )}
-            <Text style={[styles.welcomeSub, { color: colors.textMuted }]}>
-              You are approved. Set up your storefront to start managing
-              bookings and growing your business.
-            </Text>
-            <TouchableOpacity
-              style={[styles.primaryCta, { backgroundColor: colors.buttonBackground }]}
-              onPress={() => router.push("/salon/create-shop" as any)}
-            >
-              <Text
-                style={[
-                  styles.primaryCtaText,
-                  { color: colors.buttonText },
-                ]}
-              >
-                Create Shop
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </OwnerScreen>
+      <Screen>
+        <Header title="My shop" />
+        <Empty
+          icon={Store}
+          title="You are approved"
+          text={`Create your shop now, so customers can find and book ${user?.businessName || "it"}.`}
+          action="Create shop"
+          onAction={() => go("/salon/create-shop")}
+        />
+      </Screen>
     );
   }
 
   return (
-    <OwnerScreen>
+    <Screen>
       <ScrollView
-        contentContainerStyle={[
-          ownerStyles.screenPadding,
-          ownerStyles.contentGap,
-        ]}
+        contentContainerStyle={styles.scroll}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={colors.tint}
+            tintColor={colors.textMuted}
           />
         }
         showsVerticalScrollIndicator={false}
       >
-        <OwnerHeroCard
-          title={shop.name}
-          subtitle={shop.address}
-          badge={
-            // A new shop has no rating yet.
-            shop.rating > 0 ? <OwnerRatingBadge rating={shop.rating} /> : null
-          }
-        />
-
-        <OwnerNotificationCard />
-
-        <View>
-          <OwnerSectionHeader title="Quick Actions" />
-          <View style={ownerStyles.grid}>
-            <OwnerGridAction
-              icon={Calendar}
-              title="Schedule"
-              subtitle="Today's appointments"
-              tint={OWNER_ACTION_COLORS.schedule}
-              onPress={() => router.push("/salon/shop-schedule" as any)}
-            />
-            <OwnerGridAction
-              icon={Store}
-              title="Shop Details"
-              subtitle="Name, image, location"
-              tint={OWNER_ACTION_COLORS.shop}
-              onPress={() => router.push("/salon/shop-details" as any)}
-            />
-            <OwnerGridAction
-              icon={Scissors}
-              title="Services"
-              subtitle="Menu and pricing"
-              tint={OWNER_ACTION_COLORS.services}
-              onPress={() => router.push("/salon/manage-services" as any)}
-            />
-            <OwnerGridAction
-              icon={TrendingUp}
-              title="Revenue"
-              subtitle="Earnings and payouts"
-              tint={OWNER_ACTION_COLORS.revenue}
-              onPress={() => router.push("/salon/revenue-stats" as any)}
-            />
+        <View style={styles.head}>
+          <Text
+            style={[styles.name, { color: colors.text }]}
+            numberOfLines={2}
+            accessibilityRole="header"
+          >
+            {shop.name}
+          </Text>
+          <View style={styles.place}>
+            <Text
+              style={[styles.address, { color: colors.textMuted }]}
+              numberOfLines={2}
+            >
+              {shop.address}
+            </Text>
+            {/* A new shop has no rating yet. */}
+            {shop.rating > 0 ? <Rating rating={shop.rating} /> : null}
           </View>
         </View>
 
-        <View>
-          <OwnerSectionHeader
-            title={`Team (${barbers.length})`}
-            action={
-              <TouchableOpacity
-                style={[
-                  styles.addButton,
-                  {
-                    backgroundColor: colors.surfaceSoft,
-                    borderColor: colors.border,
-                  },
-                ]}
-                onPress={() => router.push("/salon/manage-barber" as any)}
-              >
-                <UserPlus size={15} color={colors.tint} />
-                <Text style={[styles.addButtonText, { color: colors.tint }]}>
-                  Add
-                </Text>
-              </TouchableOpacity>
-            }
-          />
+        {loadFailed ? <Stale onRetry={fetchShopData} /> : null}
 
-          {barbers.length === 0 ? (
-            <OwnerCard style={styles.emptyCard}>
-              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
-                No team members yet. Add your first barber to start taking
-                bookings.
-              </Text>
-            </OwnerCard>
-          ) : (
-            <View style={styles.teamList}>
-              {barbers.map((item, index) => (
-                <FadeInView key={item._id} delay={index * 80}>
-                  <TouchableOpacity
-                    style={[
-                      styles.teamCard,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/salon/manage-barber",
-                        params: { barberId: item._id },
-                      } as any)
-                    }
-                    activeOpacity={0.85}
-                  >
-                    <View
-                      style={[
-                        styles.avatar,
-                        { backgroundColor: colors.surfaceSoft },
-                      ]}
-                    >
-                      <User size={20} color={colors.tint} />
-                    </View>
-
-                    <View style={styles.teamInfo}>
-                      <Text style={[styles.barberName, { color: colors.text }]}>
-                        {item.name}
-                      </Text>
-                      <View style={styles.teamMeta}>
-                        <Clock size={12} color={colors.textMuted} />
-                        <Text
-                          style={[styles.teamMetaText, { color: colors.textMuted }]}
-                        >
-                          {item.startHour} – {item.endHour}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.teamRight}>
-                      <OwnerStatusBadge
-                        label={getDuty(item)}
-                        tone={getDuty(item) === "On duty" ? "success" : "neutral"}
-                      />
-                      <View
-                        style={[
-                          styles.editBtn,
-                          { backgroundColor: colors.surfaceSoft },
-                        ]}
-                      >
-                        <Settings size={15} color={colors.textMuted} />
-                      </View>
-                    </View>
-                  </TouchableOpacity>
-                </FadeInView>
-              ))}
-            </View>
-          )}
+        {/* The gap only counts while there is a notification card. */}
+        <View style={styles.cards}>
+          <View style={styles.wide}>
+            <TodayCard
+              visits={visits}
+              onRetry={fetchVisits}
+              onOpenToday={() => go("/salon/shop-schedule")}
+              onOpenUpcoming={() => go("/salon/shop-schedule?filter=upcoming")}
+              onAddWalkIn={() => go("/salon/shop-schedule?add=1")}
+            />
+          </View>
+          <OwnerNotificationCard />
         </View>
+
+        <Section title="Your shop" />
+        <Group>
+          <Row
+            icon={TrendingUp}
+            title="Revenue"
+            subtitle="Earnings and payments"
+            onPress={() => go("/salon/revenue-stats")}
+          />
+          <Row
+            icon={Scissors}
+            title="Services"
+            subtitle="Menu and prices"
+            onPress={() => go("/salon/manage-services")}
+          />
+          <Row
+            icon={Store}
+            title="Shop details"
+            subtitle="Name, photo, location and booking rules"
+            onPress={() => go("/salon/shop-details")}
+          />
+        </Group>
+
+        <Section title="Team" />
+        <Group>
+          {barbers.map((barber) => {
+            const duty = getDuty(barber);
+            return (
+              <Row
+                key={barber._id}
+                left={
+                  <UserAvatar uri={barber.avatar} name={barber.name} size={40} />
+                }
+                title={barber.name}
+                subtitle={`${barber.startHour} to ${barber.endHour}`}
+                valueNote={duty}
+                valueNoteTone={duty === "On duty" ? "success" : "muted"}
+                onPress={() =>
+                  router.push({
+                    pathname: "/salon/manage-barber",
+                    params: { barberId: barber._id },
+                  } as any)
+                }
+              />
+            );
+          })}
+          <Row
+            icon={Plus}
+            title={barbers.length ? "Add a barber" : "Add your first barber"}
+            subtitle={
+              barbers.length ? undefined : "Customers can book as soon as you have one"
+            }
+            onPress={() => go("/salon/manage-barber")}
+          />
+        </Group>
       </ScrollView>
-    </OwnerScreen>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  heroMeta: {
+  scroll: { paddingBottom: TAB_BAR_SPACE },
+  head: { paddingHorizontal: 20, paddingTop: 12 },
+  name: { fontSize: 28, lineHeight: 34, fontWeight: "bold", letterSpacing: -0.4 },
+  place: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 2,
   },
-  heroMetaText: {
-    flex: 1,
-    fontSize: 13,
-  },
-  addButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: Spacing.round.full,
-    borderWidth: 1,
-  },
-  addButtonText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  teamList: {
-    gap: Spacing.md,
-  },
-  teamCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.md,
-    padding: Spacing.lg,
-    borderRadius: Spacing.round.lg,
-    borderWidth: 1,
-  },
-  avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  teamInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  barberName: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  teamMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  teamMetaText: {
-    fontSize: 12,
-  },
-  teamRight: {
-    alignItems: "flex-end",
-    gap: 8,
-  },
-  editBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyCard: {
-    alignItems: "center",
-    paddingVertical: Spacing.xxl,
-  },
-  emptyText: {
-    textAlign: "center",
-    lineHeight: 20,
-    fontSize: 14,
-  },
-  welcomeContainer: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: Spacing.xl,
-    paddingBottom: 110,
-  },
-  welcomeContent: {
-    alignItems: "center",
-    gap: Spacing.md,
-  },
-  iconCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: Spacing.sm,
-  },
-  welcomeTitle: {
-    fontSize: 28,
-    fontWeight: "800",
-    textAlign: "center",
-  },
-  businessName: {
-    fontSize: 16,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  welcomeSub: {
-    fontSize: 15,
-    textAlign: "center",
-    lineHeight: 22,
-    marginBottom: Spacing.lg,
-  },
-  primaryCta: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 16,
-    paddingHorizontal: 28,
-    borderRadius: Spacing.round.lg,
-    width: "100%",
-  },
-  primaryCtaText: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  reasonBox: {
-    padding: Spacing.lg,
-    borderRadius: Spacing.round.md,
-    borderWidth: 1,
-    width: "100%",
-    gap: 4,
-  },
-  reasonLabel: {
-    fontWeight: "700",
-    fontSize: 12,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  reasonText: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
+  address: { flex: 1, fontSize: 14, lineHeight: 20 },
+  cards: { gap: 12, paddingHorizontal: 20 },
+  wide: { marginHorizontal: -20 },
+  message: { padding: 16 },
+  messageTitle: { fontSize: 18, fontWeight: "700", marginBottom: 4 },
+  messageText: { fontSize: 15, lineHeight: 21 },
+  review: { marginHorizontal: 20, marginTop: 16 },
 });

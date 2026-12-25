@@ -1,19 +1,27 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
-  View,
-  Text,
   FlatList,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
   RefreshControl,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Star, MapPin, HeartOff } from "lucide-react-native";
+import { ChevronRight, Heart } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { FadeInView } from "../../components/AnimatedViews";
+import { Rating } from "../../components/home/Rating";
 import { RemoteImage } from "../../components/RemoteImage";
-import { useToast } from "../../context/ToastContext";
+import {
+  Empty,
+  Failed,
+  Header,
+  ListItem,
+  ListSkeleton,
+  Screen,
+  Stale,
+  TAB_BAR_SPACE,
+} from "../../components/ui/Kit";
 import { getFavoriteShops } from "../../services/favorites";
 import { rememberShopCover } from "../../utils/shopImageCache";
 import { Shop } from "../../types";
@@ -21,27 +29,27 @@ import { Shop } from "../../types";
 export default function FavoritesScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { showToast } = useToast();
   const [favorites, setFavorites] = useState<Shop[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // After the first time the list stays on screen while it loads again.
+  const loadedOnce = useRef(false);
 
-  const fetchFavorites = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+  const fetchFavorites = useCallback(async () => {
+    if (!loadedOnce.current) setLoading(true);
     try {
-      const shops = await getFavoriteShops();
-      setFavorites(shops);
+      setFavorites(await getFavoriteShops());
       setLoadError(false);
+      loadedOnce.current = true;
     } catch (e) {
       if (__DEV__) console.log("Error fetching favorites:", e);
       setLoadError(true);
-      showToast("Could not load favorites", "error");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [showToast]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -51,77 +59,69 @@ export default function FavoritesScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchFavorites(true);
+    fetchFavorites();
+  };
+
+  const openShop = (item: Shop) => {
+    rememberShopCover(item._id, item.image);
+    router.push({
+      pathname: "/salon/[id]",
+      params: {
+        id: item._id,
+        name: item.name,
+        address: item.address,
+        rating: String(item.rating ?? 0),
+        reviewCount: String((item as any).reviewCount || 0),
+      },
+    });
   };
 
   const renderItem = ({ item, index }: { item: Shop; index: number }) => (
-    <FadeInView delay={index * 100}>
+    <ListItem index={index} count={favorites.length}>
       <TouchableOpacity
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-        onPress={() => {
-          rememberShopCover(item._id, item.image);
-          router.push({
-            pathname: "/salon/[id]",
-            params: {
-              id: item._id,
-              name: item.name,
-              address: item.address,
-              rating: String(item.rating ?? 0),
-              reviewCount: String((item as any).reviewCount || 0),
-            },
-          });
-        }}
+        style={styles.row}
+        onPress={() => openShop(item)}
+        activeOpacity={0.6}
+        accessibilityRole="button"
       >
         <RemoteImage
           uri={item.image}
           recyclingKey={item._id}
-          style={styles.image}
+          style={[styles.image, { backgroundColor: colors.surfaceStrong }]}
           resizeMode="cover"
         />
         <View style={styles.info}>
-          <View style={styles.nameRow}>
-            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-              {item.name}
-            </Text>
-            <View style={[styles.rating, { backgroundColor: colors.tint }]}>
-              <Star size={12} color="black" fill="black" />
-              <Text style={styles.ratingText}>{item.rating}</Text>
-            </View>
-          </View>
-          <View style={styles.row}>
-            <MapPin size={14} color={colors.textMuted} />
-            <Text
-              style={[styles.address, { color: colors.textMuted }]}
-              numberOfLines={1}
-            >
-              {item.address}
-            </Text>
-          </View>
+          <Text style={[styles.name, { color: colors.text }]} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text
+            style={[styles.address, { color: colors.textMuted }]}
+            numberOfLines={1}
+          >
+            {item.address}
+          </Text>
+          <Rating
+            rating={item.rating}
+            count={(item as any).reviewCount}
+          />
         </View>
+        <ChevronRight size={18} color={colors.iconInactive} />
       </TouchableOpacity>
-    </FadeInView>
+    </ListItem>
   );
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <Text style={[styles.title, { color: colors.text }]}>Saved</Text>
-        <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          Shops you favorited
-        </Text>
-      </View>
-
+    <Screen>
+      <Header title="Saved" />
       {loading ? (
-        <ActivityIndicator color={colors.tint} style={{ marginTop: 50 }} />
+        <ListSkeleton rows={4} />
       ) : (
         <FlatList
           data={favorites}
           renderItem={renderItem}
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -129,74 +129,38 @@ export default function FavoritesScreen() {
               tintColor={colors.tint}
             />
           }
+          ListHeaderComponent={
+            loadError && favorites.length ? (
+              <Stale onRetry={fetchFavorites} />
+            ) : null
+          }
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <HeartOff size={48} color={colors.textMuted} />
-              <Text style={[styles.emptyTitle, { color: colors.textMuted }]}>
-                {loadError ? "Could not load favorites" : "No favorites yet"}
-              </Text>
-              <TouchableOpacity
-                style={[styles.browseBtn, { backgroundColor: colors.buttonBackground }]}
-                onPress={() =>
-                  loadError ? fetchFavorites() : router.push("/(tabs)/home")
-                }
-                accessibilityRole="button"
-                accessibilityLabel={
-                  loadError ? "Retry loading favorites" : "Browse salons"
-                }
-              >
-                <Text style={[styles.browseBtnText, { color: colors.buttonText }]}>
-                  {loadError ? "Retry" : "Browse salons"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            loadError ? (
+              <Failed
+                title="Your saved salons did not load"
+                onRetry={fetchFavorites}
+              />
+            ) : (
+              <Empty
+                icon={Heart}
+                title="No saved salons yet"
+                text="Tap the heart on a salon to find it here quickly."
+                action="Find a salon"
+                onAction={() => router.push("/(tabs)/home")}
+              />
+            )
           }
         />
       )}
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingTop: 60 },
-  header: { paddingHorizontal: 20, marginBottom: 10 },
-  title: { fontSize: 28, fontWeight: "bold" },
-  subtitle: { fontSize: 14, marginTop: 4 },
-  list: { padding: 20, paddingBottom: 120 },
-  card: {
-    flexDirection: "row",
-    borderRadius: 16,
-    marginBottom: 16,
-    overflow: "hidden",
-    borderWidth: 1,
-  },
-  image: { width: 100, height: 100 },
-  info: { flex: 1, padding: 12, justifyContent: "center" },
-  nameRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
-  name: { fontWeight: "bold", fontSize: 16, marginBottom: 4, flex: 1 },
-  row: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 },
-  address: { fontSize: 12, flex: 1 },
-  rating: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    gap: 4,
-  },
-  ratingText: { fontSize: 10, fontWeight: "bold", color: "black" },
-  empty: { alignItems: "center", marginTop: 100 },
-  emptyTitle: { marginTop: 16, fontSize: 15 },
-  browseBtn: {
-    marginTop: 20,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  browseBtnText: { fontWeight: "700" },
+  list: { paddingBottom: TAB_BAR_SPACE },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14 },
+  image: { width: 76, height: 76, borderRadius: 14 },
+  info: { flex: 1, gap: 2 },
+  name: { fontSize: 16, lineHeight: 21, fontWeight: "600" },
+  address: { fontSize: 14, lineHeight: 20 },
 });

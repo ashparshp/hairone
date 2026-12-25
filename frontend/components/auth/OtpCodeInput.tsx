@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -7,11 +7,11 @@ import {
   View,
 } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
-import { Spacing } from "../../constants/Spacing";
 
 type OtpCodeInputProps = {
   value: string;
   onChangeText: (text: string) => void;
+  error?: string;
   editable?: boolean;
   length?: number;
   autoFocus?: boolean;
@@ -20,15 +20,15 @@ type OtpCodeInputProps = {
 export default function OtpCodeInput({
   value,
   onChangeText,
+  error,
   editable = true,
   length = 4,
   autoFocus = true,
 }: OtpCodeInputProps) {
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
+  const [focused, setFocused] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const boxes = Array.from({ length }, (_, i) => i);
-  const isDark = theme === "dark";
-  const idleBg = isDark ? colors.surfaceSoft : "#F3F4F6";
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -48,28 +48,33 @@ export default function OtpCodeInput({
         }}
         maxLength={length}
         editable={editable}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         caretHidden
         textContentType="oneTimeCode"
         autoComplete="sms-otp"
-        accessibilityLabel="One time password"
+        accessibilityLabel={`${length}-digit code`}
       />
 
       <Pressable
         onPress={() => inputRef.current?.focus()}
         style={styles.boxesRow}
+        accessible={false}
       >
         {boxes.map((i) => {
-          const active = value.length === i;
-          const filled = Boolean(value[i]);
+          const active = focused && value.length === i;
           return (
             <View
               key={i}
               style={[
                 styles.box,
                 {
-                  backgroundColor: idleBg,
-                  borderColor: active || filled ? colors.tint : "transparent",
-                  borderWidth: 1.5,
+                  backgroundColor: colors.card,
+                  borderColor: error
+                    ? colors.statusDanger
+                    : active
+                      ? colors.text
+                      : colors.border,
                 },
               ]}
             >
@@ -80,6 +85,14 @@ export default function OtpCodeInput({
           );
         })}
       </Pressable>
+      {error ? (
+        <Text
+          style={[styles.error, { color: colors.statusDanger }]}
+          accessibilityLiveRegion="polite"
+        >
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -96,16 +109,17 @@ const styles = StyleSheet.create({
   },
   boxesRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: Spacing.md,
+    gap: 12,
   },
   box: {
     flex: 1,
-    height: 56,
+    height: 60,
     borderRadius: 14,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
+  error: { fontSize: 13, lineHeight: 18, marginTop: 8 },
   digit: {
     fontSize: 22,
     fontWeight: "700",

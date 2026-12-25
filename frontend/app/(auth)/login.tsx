@@ -1,23 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import LoginHero from "../../components/auth/LoginHero";
+import { ChevronLeft } from "lucide-react-native";
 import OtpCodeInput from "../../components/auth/OtpCodeInput";
 import PhoneNumberField from "../../components/auth/PhoneNumberField";
 import Logo from "../../components/Logo";
-import { ScalePress } from "../../components/ScalePress";
-import { Spacing } from "../../constants/Spacing";
+import { Button } from "../../components/ui/Kit";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
@@ -26,19 +23,19 @@ import { normalizeIndianPhone } from "../../utils/phone";
 
 export default function LoginScreen() {
   const { login } = useAuth();
-  const { colors, theme } = useTheme();
+  const { colors } = useTheme();
   const { showToast } = useToast();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
+  const [otpError, setOtpError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const [resendIn, setResendIn] = useState(0);
 
   const verifyingRef = useRef(false);
   const phoneValid = Boolean(normalizeIndianPhone(phone));
-  const sheetColor = theme === "dark" ? "#18181b" : "#F7F8FA";
   const canSubmit =
     !loading && (step === 1 ? phoneValid : otp.length === 4);
 
@@ -80,6 +77,7 @@ export default function LoginScreen() {
     try {
       await api.post("/auth/otp", { phone: normalized });
       setOtp("");
+      setOtpError("");
       setStep(2);
       setResendIn(30);
     } catch (e: any) {
@@ -113,9 +111,11 @@ export default function LoginScreen() {
       console.log("Login Error", e);
       setOtp("");
       const msg = e.response?.data?.message || "Invalid OTP";
-      showToast(msg, "error");
       if (typeof msg === "string" && msg.toLowerCase().includes("suspended")) {
+        showToast(msg, "error");
         setStep(1);
+      } else {
+        setOtpError(String(msg));
       }
     } finally {
       setLoading(false);
@@ -127,168 +127,159 @@ export default function LoginScreen() {
     if (step !== 2 || loading) return;
     setStep(1);
     setOtp("");
+    setOtpError("");
   };
 
+  const shownPhone = `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`;
+
   return (
-    <View style={[styles.root, { backgroundColor: sheetColor }]}>
-      <StatusBar barStyle="light-content" />
+    <SafeAreaView
+      style={[styles.fill, { backgroundColor: colors.background }]}
+      edges={["top", "bottom"]}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.keyboardView}
+        style={styles.fill}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           bounces={false}
         >
-          <LoginHero sheetColor={sheetColor}>
-            <TouchableOpacity
-              onPress={handleChangeNumber}
-              activeOpacity={step === 2 ? 0.7 : 1}
-              disabled={step !== 2}
-              style={styles.logoWrap}
-            >
-              <Logo width={240} height={94} color="#FFFFFF" />
-            </TouchableOpacity>
-          </LoginHero>
-
-          <View style={[styles.sheet, { backgroundColor: sheetColor }]}>
-            <View style={styles.form}>
-              {step === 1 ? (
-                <PhoneNumberField
-                  value={phone}
-                  onChangeText={handlePhoneChange}
-                  editable={!loading}
-                  autoFocus
-                  onSubmitEditing={() => {
-                    if (phoneValid && !loading) handleSendOtp();
-                  }}
-                />
-              ) : (
-                <>
-                  <View style={styles.sentRow}>
-                    <Text style={{ color: colors.textMuted }}>
-                      Code sent to +91 {phone}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={handleChangeNumber}
-                      disabled={loading}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                    >
-                      <Text style={[styles.link, { color: colors.tint }]}>
-                        Change number
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                  <OtpCodeInput
-                    value={otp}
-                    onChangeText={setOtp}
-                    editable={!loading}
-                  />
-                </>
-              )}
-
-              <ScalePress
-                onPress={() =>
-                  step === 1 ? handleSendOtp() : handleLogin()
-                }
-                disabled={!canSubmit}
-                style={[
-                  styles.btn,
-                  {
-                    backgroundColor: colors.buttonBackground,
-                    opacity: canSubmit ? 1 : 0.4,
-                  },
-                ]}
+          <View style={styles.top}>
+            {step === 1 ? (
+              <View style={styles.logo}>
+                <Logo width={LOGO_WIDTH} height={(LOGO_WIDTH * 200) / 512} />
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={handleChangeNumber}
+                disabled={loading}
+                style={styles.back}
+                accessibilityRole="button"
+                accessibilityLabel="Back"
               >
-                {loading ? (
-                  <ActivityIndicator color={colors.buttonText} />
-                ) : (
-                  <Text style={[styles.btnText, { color: colors.buttonText }]}>
-                    {step === 1 ? "Continue" : "Verify"}
-                  </Text>
-                )}
-              </ScalePress>
-
-              {step === 2 ? (
-                <TouchableOpacity
-                  onPress={handleSendOtp}
-                  disabled={loading || resendIn > 0}
-                  style={styles.resend}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.link,
-                      { color: resendIn > 0 ? colors.textMuted : colors.tint },
-                    ]}
-                  >
-                    {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+                <ChevronLeft size={26} color={colors.text} />
+              </TouchableOpacity>
+            )}
           </View>
+
+          <Text
+            style={[styles.title, { color: colors.text }]}
+            accessibilityRole="header"
+          >
+            {step === 1 ? "Log in or sign up" : "Enter the code"}
+          </Text>
+          <Text style={[styles.text, { color: colors.textMuted }]}>
+            {step === 1
+              ? "We will send a 4-digit code to your phone."
+              : `We sent 4 digits to ${shownPhone}.`}
+          </Text>
+
+          {step === 1 ? (
+            <PhoneNumberField
+              value={phone}
+              onChangeText={handlePhoneChange}
+              error={
+                phone.length > 10
+                  ? "This number is too long. Use 10 digits."
+                  : undefined
+              }
+              editable={!loading}
+              autoFocus
+              onSubmitEditing={() => {
+                if (phoneValid && !loading) handleSendOtp();
+              }}
+            />
+          ) : (
+            <OtpCodeInput
+              value={otp}
+              onChangeText={(text) => {
+                setOtp(text);
+                setOtpError("");
+              }}
+              error={otpError}
+              editable={!loading}
+            />
+          )}
+
+          <Button
+            label="Continue"
+            onPress={() => (step === 1 ? handleSendOtp() : handleLogin())}
+            busy={loading}
+            disabled={!canSubmit}
+            style={styles.button}
+          />
+
+          {step === 2 ? (
+            <View style={styles.links}>
+              <TouchableOpacity
+                onPress={handleSendOtp}
+                disabled={loading || resendIn > 0}
+                style={styles.link}
+                accessibilityRole="button"
+              >
+                <Text
+                  style={[
+                    styles.linkText,
+                    { color: resendIn > 0 ? colors.textMuted : colors.text },
+                  ]}
+                >
+                  {resendIn > 0 ? `New code in ${resendIn}s` : "Send a new code"}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleChangeNumber}
+                disabled={loading}
+                style={styles.link}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.linkText, { color: colors.text }]}>
+                  Change number
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
-      <SafeAreaView edges={["bottom"]} style={{ backgroundColor: sheetColor }} />
-    </View>
+    </SafeAreaView>
   );
 }
 
+const LOGO_WIDTH = 150;
+
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
+  fill: { flex: 1 },
+  content: {
     flexGrow: 1,
-  },
-  logoWrap: {
-    alignItems: "center",
-  },
-  sheet: {
-    flexGrow: 1,
-    paddingHorizontal: Spacing.xxl + Spacing.sm,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xxl,
-  },
-  form: {
     width: "100%",
-    maxWidth: 400,
+    maxWidth: 480,
     alignSelf: "center",
-    marginTop: Spacing.sm,
+    paddingHorizontal: 20,
+    paddingBottom: 24,
   },
-  sentRow: {
+  // Same height on both steps, so the title does not jump.
+  top: { height: 84, justifyContent: "center" },
+  // The logo has some empty space of its own on the left.
+  logo: { marginLeft: -3 },
+  back: {
+    width: 44,
+    height: 44,
+    marginLeft: -12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  title: { fontSize: 28, fontWeight: "bold", letterSpacing: -0.4 },
+  text: { fontSize: 15, lineHeight: 21, marginTop: 6, marginBottom: 28 },
+  button: { marginTop: 16 },
+  links: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    gap: Spacing.sm,
-    marginBottom: Spacing.lg,
+    columnGap: 16,
+    marginTop: 8,
   },
-  link: {
-    fontWeight: "600",
-  },
-  resend: {
-    alignSelf: "center",
-    minHeight: 44,
-    justifyContent: "center",
-    marginTop: Spacing.sm,
-  },
-  btn: {
-    marginTop: Spacing.lg,
-    minHeight: 54,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    width: "100%",
-  },
-  btnText: {
-    fontWeight: "700",
-    fontSize: 17,
-  },
+  link: { minHeight: 44, justifyContent: "center" },
+  linkText: { fontSize: 15, fontWeight: "600" },
 });

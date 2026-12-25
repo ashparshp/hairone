@@ -10,7 +10,13 @@ type BookingTimeGridProps = {
   current?: string;
 };
 
-/** Start times to choose from, three in a row. */
+const PARTS = [
+  { name: "Morning", from: "00:00", until: "12:00" },
+  { name: "Afternoon", from: "12:00", until: "17:00" },
+  { name: "Evening", from: "17:00", until: "24:00" },
+];
+
+/** Start times to choose from, three in a row, by part of the day. */
 export function BookingTimeGrid({
   times,
   selected,
@@ -19,57 +25,85 @@ export function BookingTimeGrid({
 }: BookingTimeGridProps) {
   const { colors } = useTheme();
 
-  return (
-    <View style={styles.grid}>
-      {times.map((time, i) => {
-        const isSelected = time === selected;
-        const isCurrent = time === current;
-        return (
-          <TouchableOpacity
-            key={i}
+  const renderTime = (time: string) => {
+    const isSelected = time === selected;
+    const isCurrent = time === current;
+    return (
+      <View key={time} style={styles.cell}>
+        <TouchableOpacity
+          style={[
+            styles.chip,
+            { backgroundColor: colors.card, borderColor: colors.border },
+            isCurrent && styles.current,
+            isSelected && {
+              backgroundColor: colors.buttonBackground,
+              borderColor: colors.buttonBackground,
+            },
+          ]}
+          onPress={() => onSelect(time)}
+          disabled={isCurrent}
+          accessibilityRole="button"
+          accessibilityLabel={isCurrent ? `${time}, your time now` : time}
+          accessibilityState={{ selected: isSelected, disabled: isCurrent }}
+        >
+          <Text
             style={[
-              styles.chip,
-              { backgroundColor: colors.card, borderColor: colors.border },
-              isCurrent && styles.current,
-              isSelected && {
-                backgroundColor: colors.tint,
-                borderColor: colors.tint,
+              styles.time,
+              {
+                color: isSelected
+                  ? colors.buttonText
+                  : isCurrent
+                    ? colors.textMuted
+                    : colors.text,
               },
+              isCurrent && styles.crossed,
             ]}
-            onPress={() => onSelect(time)}
-            disabled={isCurrent}
-            accessibilityRole="button"
-            accessibilityLabel={isCurrent ? `${time}, your time now` : time}
-            accessibilityState={{ selected: isSelected, disabled: isCurrent }}
           >
-            <Text
-              style={[
-                styles.time,
-                { color: isCurrent ? colors.textMuted : colors.text },
-                isSelected && styles.selectedTime,
-              ]}
-            >
-              {time}
+            {time}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.parts}>
+      {PARTS.map(({ name, from, until }) => {
+        const inPart = times.filter((time) => time >= from && time < until);
+        if (inPart.length === 0) return null;
+        return (
+          <View key={name}>
+            <Text style={[styles.part, { color: colors.textMuted }]}>
+              {name}
             </Text>
-          </TouchableOpacity>
+            <View style={styles.grid}>{inPart.map(renderTime)}</View>
+          </View>
         );
       })}
     </View>
   );
 }
 
+const GAP = 10;
+
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  parts: { gap: 16 },
+  part: { fontSize: 13, marginHorizontal: 20, marginBottom: 8 },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginHorizontal: 20 - GAP / 2,
+    marginVertical: -GAP / 2,
+  },
+  cell: { width: "33.333%", padding: GAP / 2 },
   chip: {
-    width: "30%",
-    minHeight: 44,
-    paddingVertical: 12,
-    borderRadius: 8,
+    minHeight: 46,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
   current: { backgroundColor: "transparent" },
-  time: { fontSize: 14, fontWeight: "500" },
-  selectedTime: { color: "black", fontWeight: "bold" },
+  time: { fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  crossed: { textDecorationLine: "line-through" },
 });

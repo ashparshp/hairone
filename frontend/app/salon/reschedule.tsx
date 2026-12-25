@@ -4,15 +4,28 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { ChevronLeft, Clock } from "lucide-react-native";
+import { CalendarClock } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FadeInView } from "../../components/AnimatedViews";
 import { BookingDayRow } from "../../components/BookingDayRow";
 import { BookingTimeGrid } from "../../components/BookingTimeGrid";
+import { BarberChips } from "../../components/booking/BarberChips";
+import {
+  EarliestTime,
+  TimeNote,
+  TimesLoading,
+} from "../../components/booking/TimeStates";
+import {
+  Button,
+  Empty,
+  Group,
+  Header,
+  Screen,
+  Section,
+} from "../../components/ui/Kit";
 import { Spacing } from "../../constants/Spacing";
 import { useAuth } from "../../context/AuthContext";
 import { useBooking } from "../../context/BookingContext";
@@ -73,7 +86,6 @@ export default function RescheduleScreen() {
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const router = useRouter();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { showToast } = useToast();
   const { myBookings, bookingsError, fetchBookings } = useBooking();
@@ -121,66 +133,47 @@ export default function RescheduleScreen() {
     }
     if (booking) {
       return (
-        <Notice
+        <Empty
+          icon={CalendarClock}
           title="This visit can’t be moved any more"
           text="It starts soon or has already changed. If you can’t make it, please call the salon."
           action="Back to Bookings"
-          onPress={goToBookings}
+          onAction={goToBookings}
         />
       );
     }
     if (!searched) {
-      return <ActivityIndicator color={colors.tint} style={styles.loader} />;
+      return (
+        <ActivityIndicator color={colors.textMuted} style={styles.loader} />
+      );
     }
     if (bookingsError) {
       return (
-        <Notice
+        <Empty
+          icon={CalendarClock}
           title="Your booking did not load"
           text="Please check your internet and try again."
           action="Try again"
-          onPress={searchAgain}
+          onAction={searchAgain}
         />
       );
     }
     return (
-      <Notice
+      <Empty
+          icon={CalendarClock}
         title="We can’t find this booking"
         text="Please open it again from Bookings."
         action="Back to Bookings"
-        onPress={goToBookings}
+        onAction={goToBookings}
       />
     );
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: insets.top + Spacing.sm,
-            borderBottomColor: colors.border,
-          },
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.headerSide}
-          onPress={goBack}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-        >
-          <ChevronLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text
-          style={[styles.headerTitle, { color: colors.text }]}
-          accessibilityRole="header"
-        >
-          Change time
-        </Text>
-        <View style={styles.headerSide} />
-      </View>
+    <Screen>
+      <Header title="Change time" onBack={goBack} />
       {renderBody()}
-    </View>
+    </Screen>
   );
 }
 
@@ -296,9 +289,9 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
 
   const renderTimes = () => {
     if (free.problem) {
-      return <Problem text={free.problem} onRetry={free.reload} />;
+      return <TimeNote text={free.problem} onRetry={free.reload} />;
     }
-    if (free.loading) return <ActivityIndicator color={colors.tint} />;
+    if (free.loading) return <TimesLoading />;
     if (choices.length === 0) {
       const reason =
         times.length > 0
@@ -306,29 +299,17 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
           : "There is no free time on this day.";
       const canAskAnyone = hasOtherBarbers && barberId !== ANYONE;
       return (
-        <Text style={[styles.body, muted]}>
-          {reason} Please try another day{canAskAnyone ? " or anyone" : ""}.
-        </Text>
+        <TimeNote
+          text={`${reason} Please try another day${canAskAnyone ? " or anyone" : ""}.`}
+        />
       );
     }
     if (earliestOnly) {
       return (
-        <View
-          style={[
-            styles.card,
-            styles.earliest,
-            card,
-            { borderColor: colors.tint },
-          ]}
-        >
-          <Clock size={22} color={colors.tint} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.footerTitle, strong]}>{newTime}</Text>
-            <Text style={[styles.body, muted]}>
-              This salon gives the earliest free time of the day.
-            </Text>
-          </View>
-        </View>
+        <EarliestTime
+          when={`${formatBookingDay(day)}, ${newTime}`}
+          note="This salon gives the earliest free time of the day."
+        />
       );
     }
     return (
@@ -345,22 +326,23 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
     if (salon.problem) {
       return (
         <View style={styles.gap}>
-          <Problem text={salon.problem} onRetry={salon.reload} />
+          <TimeNote text={salon.problem} onRetry={salon.reload} />
         </View>
       );
     }
-    if (!shop) {
-      return <ActivityIndicator color={colors.tint} style={styles.gap} />;
-    }
+    if (!shop) return <TimesLoading />;
     return (
       <>
         {hasOtherBarbers && (
           <>
-            <Text style={[styles.section, strong]}>Barber</Text>
-            <BarberChoice
+            <Section title="Barber" />
+            <BarberChips
               options={[
-                [ownBarberId, getBarberName(booking) || "Same barber"],
-                [ANYONE, "Anyone"],
+                {
+                  id: ownBarberId,
+                  name: getBarberName(booking) || "Same barber",
+                },
+                { id: ANYONE, name: "Anyone" },
               ]}
               selected={barberId}
               onSelect={chooseBarber}
@@ -368,19 +350,15 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
           </>
         )}
 
-        <View style={styles.sectionRow}>
-          <Text style={[styles.section, strong]}>Day</Text>
-          <Text style={[styles.body, muted]}>{formatBookingDay(day)}</Text>
-        </View>
+        <Section title="Day" right={formatBookingDay(day)} />
         <BookingDayRow
           days={days}
           selected={day}
           onSelect={chooseDay}
-          gutter={Spacing.xl}
           startAtSelected
         />
 
-        <Text style={[styles.section, strong]}>Time</Text>
+        <Section title="Time" />
         {renderTimes()}
       </>
     );
@@ -436,11 +414,12 @@ function ChangeTimeForm({ booking, now, onMoved }: ChangeTimeFormProps) {
             .
           </Text>
         )}
-        <MainButton
+        <Button
           label="Move booking"
           onPress={confirm}
           disabled={!newTime}
           busy={saving}
+          style={styles.button}
         />
       </View>
     </>
@@ -453,221 +432,36 @@ function CurrentVisit({ booking }: { booking: BookingLike }) {
   const barberName = getBarberName(booking);
 
   return (
-    <View
-      style={[
-        styles.card,
-        styles.visit,
-        { backgroundColor: colors.card, borderColor: colors.border },
-      ]}
-    >
-      <Text style={[styles.footerSub, muted]}>Your visit now</Text>
-      <Text style={[styles.visitTime, { color: colors.text }]}>
-        {formatBookingDay(booking.date)}, {booking.startTime}
-      </Text>
-      <Text style={[styles.body, muted]}>
-        {barberName ? `With ${barberName} at ` : "At "}
-        {getShop(booking).name || "your salon"}
-      </Text>
-      <Text style={[styles.body, muted]} numberOfLines={2}>
-        {formatServices(booking)}
-      </Text>
-    </View>
-  );
-}
-
-type BarberChoiceProps = {
-  /** Pairs of id and name. */
-  options: [string, string][];
-  selected: string;
-  onSelect: (id: string) => void;
-};
-
-function BarberChoice({ options, selected, onSelect }: BarberChoiceProps) {
-  const { colors } = useTheme();
-  return (
-    <View
-      style={[
-        styles.toggle,
-        { backgroundColor: colors.card, borderColor: colors.border },
-      ]}
-      accessibilityRole="radiogroup"
-    >
-      {options.map(([id, name]) => {
-        const isSelected = id === selected;
-        return (
-          <TouchableOpacity
-            key={id}
-            style={[
-              styles.toggleOption,
-              isSelected && { backgroundColor: colors.tint },
-            ]}
-            onPress={() => onSelect(id)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: isSelected }}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                { color: isSelected ? "black" : colors.textMuted },
-              ]}
-              numberOfLines={1}
-            >
-              {name}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
-  );
-}
-
-type MainButtonProps = {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-};
-
-function MainButton({ label, onPress, disabled, busy }: MainButtonProps) {
-  const { colors } = useTheme();
-  return (
-    <TouchableOpacity
-      style={[
-        styles.button,
-        {
-          backgroundColor: colors.buttonBackground,
-          opacity: disabled ? 0.4 : busy ? 0.7 : 1,
-        },
-      ]}
-      onPress={onPress}
-      disabled={disabled || busy}
-      activeOpacity={0.85}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled || busy, busy }}
-    >
-      {busy ? (
-        <ActivityIndicator color={colors.buttonText} />
-      ) : (
-        <Text style={[styles.buttonText, { color: colors.buttonText }]}>
-          {label}
+    <Group>
+      <View style={styles.visit}>
+        <Text style={[styles.footerSub, muted]}>Your visit now</Text>
+        <Text style={[styles.visitTime, { color: colors.text }]}>
+          {formatBookingDay(booking.date)}, {booking.startTime}
         </Text>
-      )}
-    </TouchableOpacity>
-  );
-}
-
-/** One part of the screen did not load. */
-function Problem({ text, onRetry }: { text: string; onRetry: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <View>
-      <Text style={[styles.body, { color: colors.textMuted }]}>{text}</Text>
-      <TouchableOpacity
-        style={styles.link}
-        onPress={onRetry}
-        accessibilityRole="button"
-      >
-        <Text style={[styles.linkText, { color: colors.text }]}>Try again</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
-
-type NoticeProps = {
-  title: string;
-  text: string;
-  action: string;
-  onPress: () => void;
-};
-
-/** Says why there is nothing to choose here, and where to go from here. */
-function Notice({ title, text, action, onPress }: NoticeProps) {
-  const { colors } = useTheme();
-  return (
-    <View style={styles.notice}>
-      <Text style={[styles.noticeTitle, { color: colors.text }]}>{title}</Text>
-      <Text style={[styles.noticeText, { color: colors.textMuted }]}>
-        {text}
-      </Text>
-      <MainButton label={action} onPress={onPress} />
-    </View>
+        <Text style={[styles.body, muted]}>
+          {barberName ? `With ${barberName} at ` : "At "}
+          {getShop(booking).name || "your salon"}
+        </Text>
+        <Text style={[styles.body, muted]} numberOfLines={2}>
+          {formatServices(booking)}
+        </Text>
+      </View>
+    </Group>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 10,
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-  },
-  headerSide: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: { fontSize: 18, fontWeight: "bold" },
   loader: { marginTop: 120 },
-  scroll: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.xl },
-  card: { borderWidth: 1, borderRadius: 20 },
-  visit: { paddingVertical: Spacing.lg, paddingHorizontal: Spacing.xl },
+  scroll: { paddingTop: Spacing.sm },
+  visit: { paddingVertical: 14, paddingHorizontal: Spacing.lg },
   visitTime: {
-    fontSize: 17,
+    fontSize: 18,
     lineHeight: 24,
     fontWeight: "700",
-    letterSpacing: -0.2,
     marginVertical: 2,
   },
   body: { fontSize: 14, lineHeight: 20 },
   gap: { marginTop: Spacing.xxl },
-  section: {
-    fontSize: 15,
-    fontWeight: "700",
-    marginTop: Spacing.xxl,
-    marginBottom: 10,
-  },
-  sectionRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-  },
-  toggle: {
-    flexDirection: "row",
-    padding: Spacing.xs,
-    borderRadius: 14,
-    borderWidth: 1,
-  },
-  toggleOption: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 10,
-    paddingHorizontal: Spacing.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  toggleText: { fontSize: 14, fontWeight: "bold" },
-  earliest: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    padding: Spacing.lg,
-  },
-  link: {
-    minHeight: 44,
-    alignSelf: "flex-start",
-    justifyContent: "center",
-    paddingRight: Spacing.lg,
-  },
-  linkText: {
-    fontSize: 14,
-    fontWeight: "600",
-    textDecorationLine: "underline",
-  },
   footer: {
     position: "absolute",
     left: 0,
@@ -689,24 +483,6 @@ const styles = StyleSheet.create({
   footerTitle: { fontSize: 17, fontWeight: "700", letterSpacing: -0.2 },
   footerSub: { fontSize: 13, marginTop: 2 },
   footerNote: { fontSize: 13, lineHeight: 18, marginBottom: 14 },
-  button: {
-    minHeight: 54,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: { fontSize: 16, fontWeight: "700" },
-  notice: { padding: Spacing.xl, paddingTop: 32 },
-  noticeTitle: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: "700",
-    letterSpacing: -0.4,
-  },
-  noticeText: {
-    fontSize: 15,
-    lineHeight: 21,
-    marginTop: 6,
-    marginBottom: Spacing.xxl,
-  },
+  // The same button as at the end of a new booking.
+  button: { minHeight: 54, borderRadius: 16 },
 });
