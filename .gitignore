@@ -5,7 +5,6 @@ node_modules/
 .env
 .env.local
 .env.*.local
-backend.txt
 
 # Logs
 *.log
@@ -19,15 +18,11 @@ Thumbs.db
 .idea/
 .cursor/
 .vscode/
-# Root/agent helper scripts only — keep backend/scripts tracked
+# Root helper scripts only
 /scripts/
 *.swp
 *.swo
 
-# Backend
-backend/uploads/
-backend/seed-assets/
-backend/.vscode/
 
 # Frontend
 frontend/.expo/
