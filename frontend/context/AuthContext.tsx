@@ -283,7 +283,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isLoading || (user && !onboardingCheckDone)) return;
 
     const inAuthGroup = segments[0] === '(auth)';
-    const onOnboarding = inAuthGroup && String(segments[1]) === 'onboarding';
+    const onOnboarding = inAuthGroup && (segments as string[])[1] === 'onboarding';
 
     // If NOT logged in and trying to access app -> Go to Login
     if (!user && !inAuthGroup) {

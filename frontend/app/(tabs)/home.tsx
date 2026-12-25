@@ -56,7 +56,7 @@ const SHOP_TYPES: Record<string, string> = {
   Unisex: "unisex",
 };
 
-const START_DISTANCE = 1; // km
+const START_DISTANCE = 10; // km
 const LOGO_WIDTH = 116;
 
 /** The value once it has stopped changing for a moment. */

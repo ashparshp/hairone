@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import CrashScreen from "../components/CrashScreen";
 import { AuthProvider, useAuth } from "../context/AuthContext";
 import { BookingProvider } from "../context/BookingContext";
 import { ToastProvider } from "../context/ToastContext";
@@ -13,6 +14,9 @@ import { usePaymentRecovery } from "../hooks/usePaymentRecovery";
 import { checkForAppUpdate } from "../utils/updates";
 
 SplashScreen.preventAutoHideAsync();
+
+// Shown in place of a blank screen if anything in the app breaks while drawing.
+export const ErrorBoundary = CrashScreen;
 
 // Logging in or out swaps the whole app, so the one fades into the other.
 const SWAP = { animation: "fade" } as const;
