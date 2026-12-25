@@ -21,6 +21,7 @@ const {
   createCheckoutHold,
   confirmCheckoutHold,
   releaseCheckoutHold,
+  forgetReleasedHold,
 } = require("./bookingService");
 const {
   RazorpayServiceError,
@@ -28,6 +29,7 @@ const {
   verifyPaymentSignature,
   createOrder,
   assertPaymentCapturedForOrder,
+  fetchOrderPayments,
 } = require("./razorpayService");
 const { creditWallet, WalletServiceError } = require("./walletService");
 
@@ -124,11 +126,22 @@ const creditCapturedPaymentToWallet = async (paymentOrder, note) => {
 const isOrderExpired = (paymentOrder) =>
   paymentOrder.expiresAt && paymentOrder.expiresAt < new Date();
 
-const markOrderExpired = async (paymentOrder) => {
-  if (paymentOrder.status !== PAYMENT_ORDER_STATUS.CREATED) return paymentOrder;
+/** Closes an unpaid order and frees its time. Does nothing if it moved on. */
+const markOrderExpired = async (paymentOrder, reason) => {
+  const result = await PaymentOrder.updateOne(
+    { _id: paymentOrder._id, status: paymentOrder.status },
+    {
+      $set: {
+        status: PAYMENT_ORDER_STATUS.EXPIRED,
+        ...(reason ? { failureReason: reason } : {}),
+      },
+      $unset: { processingAt: 1 },
+    },
+  );
+  if (!result.modifiedCount) return false;
   paymentOrder.status = PAYMENT_ORDER_STATUS.EXPIRED;
-  await paymentOrder.save();
-  return paymentOrder;
+  await releaseCheckoutHold(paymentOrder._id);
+  return true;
 };
 
 const serializePaymentOrder = (paymentOrder, extras = {}) => ({
@@ -201,9 +214,7 @@ const createBookingPaymentOrder = async (user, body) => {
 
   if (existing) {
     if (getAmountDuePaise(prepared.pricing) !== existing.amountPaise) {
-      existing.status = PAYMENT_ORDER_STATUS.EXPIRED;
-      await existing.save();
-      await releaseCheckoutHold(existing._id);
+      await markOrderExpired(existing);
     } else {
       try {
         await createCheckoutHold(prepared, existing._id);
@@ -277,6 +288,7 @@ const createBookingPaymentOrder = async (user, body) => {
           expiresAt: { $gt: new Date() },
         });
         if (raced) {
+          await createCheckoutHold(prepared, raced._id);
           return { paymentOrder: raced, prepared, reused: true, walletOnly: false };
         }
       }
@@ -288,6 +300,45 @@ const createBookingPaymentOrder = async (user, body) => {
   }
 };
 
+const isProcessingLockStale = (paymentOrder) =>
+  !paymentOrder.processingAt ||
+  Date.now() - paymentOrder.processingAt.getTime() >
+    PAYMENT_PROCESSING_STALE_MS;
+
+/** Money may still arrive for it, or has arrived and is not dealt with yet. */
+const isUnsettled = (paymentOrder) =>
+  !paymentOrder.bookingId &&
+  !paymentOrder.walletCreditedAt &&
+  (paymentOrder.status === PAYMENT_ORDER_STATUS.CREATED ||
+    (paymentOrder.status === PAYMENT_ORDER_STATUS.PROCESSING &&
+      isProcessingLockStale(paymentOrder)));
+
+/** The captured payment Razorpay holds for this order, if there is one. */
+const findCapturedPayment = async (paymentOrder) => {
+  try {
+    const list = await fetchOrderPayments(paymentOrder.razorpayOrderId);
+    return (list?.items || []).find((p) => p.status === "captured") || null;
+  } catch (error) {
+    // An order made with other keys, such as the test keys.
+    if (error?.statusCode === 400 || error?.statusCode === 404) return null;
+    throw new RazorpayServiceError("Unable to check payment with Razorpay.");
+  }
+};
+
+/** Settles the order if Razorpay has money for it. False if it has none. */
+const settleIfPaid = async (paymentOrder) => {
+  const payment = await findCapturedPayment(paymentOrder);
+  if (!payment) return false;
+  try {
+    await settlePaymentOrder(paymentOrder, payment.id, "sweeper");
+  } catch (error) {
+    // Credited instead of booked is an answer too.
+    if (!(error instanceof PaymentServiceError)) throw error;
+    logWarn(`payment not booked for ${paymentOrder.referenceId}: ${error.message}`);
+  }
+  return true;
+};
+
 const getPaymentOrderForUser = async (paymentOrderId, userId) => {
   const paymentOrder = await PaymentOrder.findById(paymentOrderId);
   if (!paymentOrder) {
@@ -296,6 +347,12 @@ const getPaymentOrderForUser = async (paymentOrderId, userId) => {
   if (paymentOrder.userId.toString() !== userId.toString()) {
     throw new PaymentServiceError(403, "Not authorized for this payment.");
   }
+  if (!isUnsettled(paymentOrder)) return paymentOrder;
+
+  // The customer may have paid without the app hearing of it.
+  if (await settleIfPaid(paymentOrder)) {
+    return PaymentOrder.findById(paymentOrderId);
+  }
   if (
     paymentOrder.status === PAYMENT_ORDER_STATUS.CREATED &&
     isOrderExpired(paymentOrder)
@@ -303,109 +360,6 @@ const getPaymentOrderForUser = async (paymentOrderId, userId) => {
     await markOrderExpired(paymentOrder);
   }
   return paymentOrder;
-};
-
-const isProcessingLockStale = (paymentOrder) =>
-  !paymentOrder.processingAt ||
-  Date.now() - paymentOrder.processingAt.getTime() >
-    PAYMENT_PROCESSING_STALE_MS;
-
-const tryClaimPaymentOrderForFulfillment = async (paymentOrder) => {
-  if (
-    paymentOrder.status === PAYMENT_ORDER_STATUS.PAID &&
-    paymentOrder.bookingId
-  ) {
-    return { paymentOrder, alreadyPaid: true, locked: false };
-  }
-
-  if (
-    paymentOrder.status === PAYMENT_ORDER_STATUS.CREATED &&
-    isOrderExpired(paymentOrder)
-  ) {
-    await markOrderExpired(paymentOrder);
-    throw new PaymentServiceError(
-      400,
-      "Payment order expired. Please start checkout again.",
-    );
-  }
-
-  if (paymentOrder.status === PAYMENT_ORDER_STATUS.PROCESSING) {
-    if (!isProcessingLockStale(paymentOrder)) {
-      return { paymentOrder, alreadyPaid: false, locked: true };
-    }
-  }
-
-  // FAILED is recoverable when Razorpay later reports a capture (racey webhooks).
-  const claimableStatuses = [
-    PAYMENT_ORDER_STATUS.CREATED,
-    PAYMENT_ORDER_STATUS.PROCESSING,
-    PAYMENT_ORDER_STATUS.FAILED,
-  ];
-
-  if (!claimableStatuses.includes(paymentOrder.status)) {
-    throw new PaymentServiceError(400, "Payment order is no longer valid.");
-  }
-
-  const claimed = await PaymentOrder.findOneAndUpdate(
-    {
-      _id: paymentOrder._id,
-      status: { $in: claimableStatuses },
-      bookingId: { $exists: false },
-    },
-    {
-      $set: {
-        status: PAYMENT_ORDER_STATUS.PROCESSING,
-        processingAt: new Date(),
-      },
-      $unset: { failedAt: 1, failureReason: 1 },
-    },
-    { returnDocument: "after" },
-  );
-
-  if (!claimed) {
-    const refreshed = await PaymentOrder.findById(paymentOrder._id);
-    if (
-      refreshed?.status === PAYMENT_ORDER_STATUS.PAID &&
-      refreshed.bookingId
-    ) {
-      return { paymentOrder: refreshed, alreadyPaid: true, locked: false };
-    }
-    return {
-      paymentOrder: refreshed || paymentOrder,
-      alreadyPaid: false,
-      locked: true,
-    };
-  }
-
-  return { paymentOrder: claimed, alreadyPaid: false, locked: false };
-};
-
-const claimPaymentOrderForProcessing = async (
-  paymentOrderId,
-  userId,
-  razorpayOrderId,
-) => {
-  const paymentOrder = await PaymentOrder.findById(paymentOrderId);
-  if (!paymentOrder) {
-    throw new PaymentServiceError(404, "Payment order not found.");
-  }
-
-  if (paymentOrder.userId.toString() !== userId.toString()) {
-    throw new PaymentServiceError(403, "Not authorized for this payment.");
-  }
-
-  if (paymentOrder.razorpayOrderId !== razorpayOrderId) {
-    throw new PaymentServiceError(400, "Order ID mismatch.");
-  }
-
-  const claim = await tryClaimPaymentOrderForFulfillment(paymentOrder);
-  if (claim.locked) {
-    throw new PaymentServiceError(
-      409,
-      "Payment verification already in progress.",
-    );
-  }
-  return claim;
 };
 
 const applyPricingSnapshot = (prepared, snapshot) => {
@@ -418,122 +372,210 @@ const applyPricingSnapshot = (prepared, snapshot) => {
   return prepared;
 };
 
-const fulfillPaymentOrder = async (
-  paymentOrder,
-  razorpayPaymentId,
-  user,
-  fulfilledVia,
-) => {
-  if (paymentOrder.bookingId) {
-    const existingBooking = await require("../models/Booking").findById(
-      paymentOrder.bookingId,
-    );
-    if (existingBooking) return existingBooking;
-  }
-
-  await assertPaymentCapturedForOrder(paymentOrder, razorpayPaymentId);
-
-  if (!paymentOrder.razorpayPaymentId) {
-    paymentOrder.razorpayPaymentId = razorpayPaymentId;
-    await paymentOrder.save();
-  } else if (paymentOrder.razorpayPaymentId !== razorpayPaymentId) {
-    throw new PaymentServiceError(400, "Payment ID mismatch.");
-  }
-
-  const {
-    applyWalletCredit: _applyWalletCredit,
-    walletCreditToUse: _walletCreditToUse,
-    ...bookingDraftForPrepare
-  } = paymentOrder.bookingDraft;
-
-  const prepared = await prepareBooking(user, {
-    ...bookingDraftForPrepare,
-    paymentMethod: "ONLINE",
-  });
-
-  applyPricingSnapshot(prepared, paymentOrder.pricing);
-
-  if (
-    Math.round(
-      (prepared.pricing.amountDue ?? prepared.pricing.finalPrice) * 100,
-    ) !== paymentOrder.amountPaise
-  ) {
-    throw new PaymentServiceError(400, "Booking price changed. Please retry checkout.");
-  }
-
-  if ((prepared.pricing.walletCreditApplied || 0) > 0) {
-    const balance = await require("./walletService").getWalletBalance(
-      paymentOrder.userId,
-    );
-    if (balance < prepared.pricing.walletCreditApplied) {
-      throw new PaymentServiceError(
-        400,
-        "Insufficient account credit for this payment order. Please start checkout again.",
-      );
-    }
-  }
-
+/** Books the visit a captured payment was made for. */
+const bookPaidOrder = async (paymentOrder, razorpayPaymentId, user) => {
+  const Booking = require("../models/Booking");
   const paymentMeta = {
     razorpayOrderId: paymentOrder.razorpayOrderId,
     razorpayPaymentId,
     paymentOrderId: paymentOrder._id,
+    notes: paymentOrder.bookingDraft?.notes,
   };
 
-  let booking = await confirmCheckoutHold(paymentOrder._id, prepared, paymentMeta);
-  if (!booking) {
-    booking = await createBookingFromPrepared(prepared, paymentMeta).catch(
-      async (error) => {
-        if (error?.code === 11000 || error?.status === 409) {
-          const existingBooking = await require("../models/Booking").findOne({
-            paymentOrderId: paymentOrder._id,
-            status: { $nin: ["cancelled", "blocked"] },
-          });
-          if (existingBooking) return existingBooking;
-        }
-        throw error;
-      },
-    );
+  const held = await confirmCheckoutHold(paymentOrder._id, paymentMeta);
+  if (held) return held;
+
+  // Booked on an earlier try that could not be written down.
+  const existing = await Booking.findOne({
+    paymentOrderId: paymentOrder._id,
+    status: { $nin: ["cancelled", "blocked"] },
+  });
+  if (existing) return existing;
+
+  // The time was given back. A customer who booked again since wants only that.
+  const replaced = await Booking.exists({
+    userId: paymentOrder.userId,
+    createdAt: { $gt: paymentOrder.createdAt },
+    status: { $nin: ["cancelled", "blocked"] },
+  });
+  if (replaced) {
+    throw new PaymentServiceError(409, "Another booking was made meanwhile.");
   }
 
-  paymentOrder.status = PAYMENT_ORDER_STATUS.PAID;
-  paymentOrder.razorpayPaymentId = razorpayPaymentId;
-  paymentOrder.bookingId = booking._id;
-  paymentOrder.paidAt = new Date();
-  paymentOrder.fulfilledVia = fulfilledVia;
-  paymentOrder.failureReason = undefined;
-  await paymentOrder.save();
+  await forgetReleasedHold(paymentOrder._id);
+  const {
+    applyWalletCredit: _applyWalletCredit,
+    walletCreditToUse: _walletCreditToUse,
+    ...draft
+  } = paymentOrder.bookingDraft;
+  const prepared = await prepareBooking(
+    user,
+    { ...draft, paymentMethod: "ONLINE" },
+    { paidLate: true },
+  );
+  applyPricingSnapshot(prepared, paymentOrder.pricing);
 
-  return booking;
+  if (getAmountDuePaise(prepared.pricing) !== paymentOrder.amountPaise) {
+    throw new PaymentServiceError(409, "Booking price changed.");
+  }
+  return createBookingFromPrepared(prepared, paymentMeta);
 };
 
-const handleFulfillmentError = async (paymentOrder, error) => {
-  const paymentCaptured = Boolean(paymentOrder.razorpayPaymentId);
+/** An answer that stays the same however often we try. */
+const isFinalRefusal = (error) =>
+  error instanceof BookingServiceError ||
+  error instanceof PaymentServiceError ||
+  error instanceof WalletServiceError ||
+  error?.code === 11000;
 
-  if (error instanceof RazorpayServiceError || !paymentCaptured) {
-    paymentOrder.status = PAYMENT_ORDER_STATUS.CREATED;
-    paymentOrder.processingAt = undefined;
-    paymentOrder.failureReason = undefined;
-  } else if (paymentCaptured) {
-    const credited = await creditCapturedPaymentToWallet(
-      paymentOrder,
-      error?.message || "Booking could not be completed.",
-    );
-    paymentOrder.status = PAYMENT_ORDER_STATUS.FAILED;
-    paymentOrder.failedAt = new Date();
-    paymentOrder.failureReason =
-      credited > 0
-        ? `booking_failed: ₹${credited} credited to your account`
-        : `booking_failed: ${error?.message || "Booking could not be completed."}`;
-    paymentOrder.processingAt = undefined;
-    await releaseCheckoutHold(paymentOrder._id);
-  } else {
-    paymentOrder.status = PAYMENT_ORDER_STATUS.FAILED;
-    paymentOrder.failedAt = new Date();
-    paymentOrder.failureReason = error?.message || "Payment failed.";
-    paymentOrder.processingAt = undefined;
+const alreadyReturned = (paymentOrder) =>
+  new PaymentServiceError(
+    409,
+    paymentOrder.walletCreditedAt
+      ? `This time is no longer available. ₹${paymentOrder.walletCreditedAmount} credited to your account.`
+      : "This payment was refunded.",
+  );
+
+const stillBusy = () => {
+  const error = new PaymentServiceError(
+    409,
+    "Payment verification already in progress.",
+  );
+  error.retry = true;
+  return error;
+};
+
+/**
+ * Turns captured money into a booking, or into account credit when the visit
+ * can no longer happen, even if the order ran out meanwhile. The app, the
+ * webhook and the sweeper may all call it, in any order; the claim lets one
+ * work and the others read the outcome.
+ */
+const settlePaymentOrder = async (paymentOrder, razorpayPaymentId, via) => {
+  if (
+    paymentOrder.status === PAYMENT_ORDER_STATUS.PAID &&
+    paymentOrder.bookingId
+  ) {
+    if (paymentOrder.razorpayPaymentId !== razorpayPaymentId) {
+      logError("one order was paid twice", {
+        paymentOrderId: paymentOrder._id,
+        secondPayment: razorpayPaymentId,
+      });
+    }
+    return { paymentOrder, booking: null, duplicate: true };
+  }
+  if (
+    paymentOrder.walletCreditedAt ||
+    paymentOrder.status === PAYMENT_ORDER_STATUS.REFUNDED
+  ) {
+    throw alreadyReturned(paymentOrder);
   }
 
-  await paymentOrder.save();
+  await assertPaymentCapturedForOrder(paymentOrder, razorpayPaymentId);
+
+  const claimed = await PaymentOrder.findOneAndUpdate(
+    {
+      _id: paymentOrder._id,
+      bookingId: { $exists: false },
+      walletCreditedAt: { $exists: false },
+      $or: [
+        {
+          status: {
+            $in: [
+              PAYMENT_ORDER_STATUS.CREATED,
+              PAYMENT_ORDER_STATUS.EXPIRED,
+              PAYMENT_ORDER_STATUS.FAILED,
+            ],
+          },
+        },
+        {
+          status: PAYMENT_ORDER_STATUS.PROCESSING,
+          $or: [
+            { processingAt: { $exists: false } },
+            {
+              processingAt: {
+                $lte: new Date(Date.now() - PAYMENT_PROCESSING_STALE_MS),
+              },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      $set: {
+        status: PAYMENT_ORDER_STATUS.PROCESSING,
+        processingAt: new Date(),
+        razorpayPaymentId,
+      },
+      $unset: { failedAt: 1, failureReason: 1 },
+    },
+    { returnDocument: "after" },
+  );
+
+  if (!claimed) {
+    const latest = await PaymentOrder.findById(paymentOrder._id);
+    if (latest?.status === PAYMENT_ORDER_STATUS.PAID && latest.bookingId) {
+      return { paymentOrder: latest, booking: null, duplicate: true };
+    }
+    if (latest?.walletCreditedAt) throw alreadyReturned(latest);
+    throw stillBusy();
+  }
+
+  const fail = async (failureReason) => {
+    claimed.status = PAYMENT_ORDER_STATUS.FAILED;
+    claimed.failedAt = new Date();
+    claimed.failureReason = failureReason;
+    claimed.processingAt = undefined;
+    await claimed.save();
+    await releaseCheckoutHold(claimed._id);
+  };
+
+  try {
+    const user = await require("../models/User").findById(claimed.userId);
+    if (!user || user.deletedAt) {
+      // Nobody could use account credit, so a person has to refund it.
+      logError("payment from a deleted account, refund it in Razorpay", {
+        paymentOrderId: claimed._id,
+        razorpayPaymentId,
+      });
+      await fail("account_deleted: refund this payment in Razorpay");
+      throw new PaymentServiceError(
+        409,
+        "The account was deleted. The payment will be refunded.",
+      );
+    }
+
+    let booking;
+    try {
+      booking = await bookPaidOrder(claimed, razorpayPaymentId, user);
+    } catch (error) {
+      if (!isFinalRefusal(error)) throw error;
+      const credited = await creditCapturedPaymentToWallet(
+        claimed,
+        error.message || "Booking could not be completed.",
+      );
+      await fail(`booking_failed: ₹${credited} credited to your account`);
+      throw alreadyReturned(claimed);
+    }
+
+    claimed.status = PAYMENT_ORDER_STATUS.PAID;
+    claimed.bookingId = booking._id;
+    claimed.paidAt = new Date();
+    claimed.fulfilledVia = via;
+    claimed.failureReason = undefined;
+    claimed.processingAt = undefined;
+    await claimed.save();
+    return { paymentOrder: claimed, booking, duplicate: false };
+  } catch (error) {
+    // Something broke on our side: leave it ready for the next try.
+    if (claimed.status === PAYMENT_ORDER_STATUS.PROCESSING) {
+      await PaymentOrder.updateOne(
+        { _id: claimed._id, status: PAYMENT_ORDER_STATUS.PROCESSING },
+        { $unset: { processingAt: 1 } },
+      );
+    }
+    throw error;
+  }
 };
 
 const verifyAndFulfillBookingPayment = async (
@@ -564,33 +606,18 @@ const verifyAndFulfillBookingPayment = async (
     throw new PaymentServiceError(400, "Invalid payment signature.");
   }
 
-  const { paymentOrder, alreadyPaid } = await claimPaymentOrderForProcessing(
-    paymentOrderId,
-    user._id,
-    razorpayOrderId,
-  );
-
-  if (alreadyPaid) {
-    return { paymentOrder, booking: null, duplicate: true };
+  const paymentOrder = await PaymentOrder.findById(paymentOrderId);
+  if (!paymentOrder) {
+    throw new PaymentServiceError(404, "Payment order not found.");
+  }
+  if (paymentOrder.userId.toString() !== user._id.toString()) {
+    throw new PaymentServiceError(403, "Not authorized for this payment.");
+  }
+  if (paymentOrder.razorpayOrderId !== razorpayOrderId) {
+    throw new PaymentServiceError(400, "Order ID mismatch.");
   }
 
-  try {
-    const booking = await fulfillPaymentOrder(
-      paymentOrder,
-      razorpayPaymentId,
-      user,
-      "client_verify",
-    );
-    return { paymentOrder, booking, duplicate: false };
-  } catch (error) {
-    await handleFulfillmentError(paymentOrder, error);
-
-    if (error instanceof RazorpayServiceError) {
-      throw new PaymentServiceError(error.status, error.message);
-    }
-
-    throw error;
-  }
+  return settlePaymentOrder(paymentOrder, razorpayPaymentId, "client_verify");
 };
 
 const markWebhookProcessed = async (eventId, patch = {}) => {
@@ -633,59 +660,22 @@ const findPaymentOrderFromWebhook = async (event) => {
 const handlePaymentFailedWebhook = async (paymentOrder, payment, eventType) => {
   touchPaymentOrderWebhook(paymentOrder, eventType);
 
-  // Don't downgrade a successful capture / refund
-  if (
-    paymentOrder.status === PAYMENT_ORDER_STATUS.PAID ||
-    paymentOrder.status === PAYMENT_ORDER_STATUS.REFUNDED
-  ) {
-    await paymentOrder.save();
-    return { handled: true, reason: "already_terminal", status: paymentOrder.status };
+  // The customer can try again in the same window, so the order stays open.
+  if (paymentOrder.status === PAYMENT_ORDER_STATUS.CREATED) {
+    paymentOrder.failureReason =
+      payment?.error_description ||
+      payment?.error_reason ||
+      payment?.error_code ||
+      "Payment failed at gateway";
   }
-
-  // If gateway entity is already captured/authorized, ignore the failed event.
-  const gatewayStatus = String(payment?.status || "").toLowerCase();
-  if (gatewayStatus === "captured" || gatewayStatus === "authorized") {
-    logWarn(
-      `payment_failed ignored — gateway status=${gatewayStatus} for ${paymentOrder.referenceId}`,
-    );
-    await paymentOrder.save();
-    return { handled: true, reason: "ignored_gateway_success", status: paymentOrder.status };
-  }
-
-  // Don't mark FAILED while fulfillment is actively running.
-  if (
-    paymentOrder.status === PAYMENT_ORDER_STATUS.PROCESSING &&
-    !isProcessingLockStale(paymentOrder)
-  ) {
-    await paymentOrder.save();
-    return { handled: true, reason: "fulfillment_in_progress", status: paymentOrder.status };
-  }
-
-  const reason =
-    payment?.error_description ||
-    payment?.error_reason ||
-    payment?.error_code ||
-    "Payment failed at gateway";
-
-  paymentOrder.status = PAYMENT_ORDER_STATUS.FAILED;
-  paymentOrder.failedAt = paymentOrder.failedAt || new Date();
-  paymentOrder.failureReason = reason;
-  paymentOrder.processingAt = undefined;
-  // Do not store a failed payment id as razorpayPaymentId — that blocks TTL
-  // remediation paths that treat payment id as "money captured".
   await paymentOrder.save();
-
-  logInfo(`payment_failed webhook → order ${paymentOrder.referenceId}: ${reason}`);
-  return { handled: true, status: PAYMENT_ORDER_STATUS.FAILED };
+  return { handled: true, status: paymentOrder.status };
 };
 
 const handlePaymentAuthorizedWebhook = async (paymentOrder, payment, eventType) => {
+  // Not money yet, and this try may still fail: nothing is remembered about it.
   touchPaymentOrderWebhook(paymentOrder, eventType);
-  if (payment?.id && !paymentOrder.razorpayPaymentId) {
-    paymentOrder.razorpayPaymentId = payment.id;
-  }
   await paymentOrder.save();
-  // Capture (or client verify) will fulfill — acknowledge only
   return { handled: true, reason: "authorized_awaiting_capture" };
 };
 
@@ -813,48 +803,25 @@ const handleDisputeWebhook = async (paymentOrder, dispute, eventType) => {
 };
 
 const handlePaymentCapturedWebhook = async (eventId, paymentOrder, payment) => {
-  if (paymentOrder.status === PAYMENT_ORDER_STATUS.PAID && paymentOrder.bookingId) {
-    await markWebhookProcessed(eventId);
-    return { duplicate: true, bookingId: paymentOrder.bookingId };
-  }
-
-  if (paymentOrder.status === PAYMENT_ORDER_STATUS.REFUNDED) {
-    await markWebhookProcessed(eventId, { error: "already_refunded" });
-    return { handled: false, reason: "already_refunded" };
-  }
-
-  const user = await require("../models/User").findById(paymentOrder.userId);
-  if (!user) {
-    throw new PaymentServiceError(404, "Payment order user not found.");
-  }
-
-  const claim = await tryClaimPaymentOrderForFulfillment(paymentOrder);
-  if (claim.alreadyPaid) {
-    await markWebhookProcessed(eventId);
-    return { duplicate: true, bookingId: claim.paymentOrder.bookingId };
-  }
-
-  if (claim.locked) {
-    await WebhookEvent.findOneAndUpdate(
-      { eventId },
-      { processed: false, error: "fulfillment_in_progress" },
-    );
-    return { handled: false, reason: "fulfillment_in_progress" };
-  }
+  touchPaymentOrderWebhook(paymentOrder, "payment.captured");
+  await paymentOrder.save();
 
   try {
-    touchPaymentOrderWebhook(claim.paymentOrder, "payment.captured");
-    const booking = await fulfillPaymentOrder(
-      claim.paymentOrder,
+    const { paymentOrder: settled, duplicate } = await settlePaymentOrder(
+      paymentOrder,
       payment.id,
-      user,
       "webhook",
     );
-
     await markWebhookProcessed(eventId);
-    return { handled: true, bookingId: booking._id };
+    return duplicate
+      ? { duplicate: true, bookingId: settled.bookingId }
+      : { handled: true, bookingId: settled.bookingId };
   } catch (error) {
-    await handleFulfillmentError(claim.paymentOrder, error);
+    if (error instanceof PaymentServiceError && !error.retry) {
+      await markWebhookProcessed(eventId, { error: error.message });
+      return { handled: true, reason: error.message };
+    }
+    // Answering with an error makes Razorpay send it again.
     await WebhookEvent.findOneAndUpdate(
       { eventId },
       { processed: false, error: error.message },
@@ -863,8 +830,7 @@ const handlePaymentCapturedWebhook = async (eventId, paymentOrder, payment) => {
   }
 };
 
-const processWebhookEvent = async (event) => {
-  const eventId = event?.id || `${event?.event}-${event?.created_at}`;
+const processWebhookEvent = async (event, eventId) => {
   if (!eventId || !event?.event) {
     throw new PaymentServiceError(400, "Invalid webhook payload.");
   }
@@ -947,109 +913,89 @@ const processWebhookEvent = async (event) => {
   return result;
 };
 
+/** How long a time stays held when Razorpay cannot tell if it was paid. */
+const LONGEST_HOLD_MS = 60 * 60 * 1000;
+
 /**
- * Expire abandoned CREATED checkouts. Stuck PROCESSING with a captured
- * Razorpay payment is credited to wallet instead of silently expiring.
+ * Closes abandoned checkouts. Razorpay is asked first, because a payment may
+ * have arrived without the app or a webhook telling us.
  */
 const expireStalePaymentOrders = async () => {
-  const now = new Date();
-  const staleProcessingBefore = new Date(
-    now.getTime() - PAYMENT_PROCESSING_STALE_MS,
+  const now = Date.now();
+
+  // Credited, but stopped before the order said so.
+  await PaymentOrder.updateMany(
+    {
+      status: PAYMENT_ORDER_STATUS.PROCESSING,
+      walletCreditedAt: { $exists: true },
+    },
+    { $set: { status: PAYMENT_ORDER_STATUS.FAILED } },
   );
 
-  // Never expire rows that already have a gateway payment id — those need
-  // fulfillment or wallet credit, not a TTL wipe.
-  const createdToExpire = await PaymentOrder.find({
-    status: PAYMENT_ORDER_STATUS.CREATED,
-    expiresAt: { $lte: now },
-    bookingId: { $exists: false },
-    razorpayPaymentId: { $exists: false },
-  })
-    .select("_id")
-    .limit(200);
-
-  const createdIds = createdToExpire.map((o) => o._id);
-  let created = 0;
-  if (createdIds.length > 0) {
-    const createdResult = await PaymentOrder.updateMany(
-      { _id: { $in: createdIds }, status: PAYMENT_ORDER_STATUS.CREATED },
-      {
-        $set: {
-          status: PAYMENT_ORDER_STATUS.EXPIRED,
-          failureReason: "expired_by_sweeper",
-        },
-        $unset: { processingAt: 1 },
-      },
-    );
-    created = createdResult.modifiedCount || 0;
-    for (const id of createdIds) {
-      await releaseCheckoutHold(id);
-    }
-  }
-
-  const staleProcessing = await PaymentOrder.find({
-    status: PAYMENT_ORDER_STATUS.PROCESSING,
-    expiresAt: { $lte: now },
+  const due = await PaymentOrder.find({
+    status: {
+      $in: [PAYMENT_ORDER_STATUS.CREATED, PAYMENT_ORDER_STATUS.PROCESSING],
+    },
+    expiresAt: { $lte: new Date(now) },
     bookingId: { $exists: false },
     $or: [
-      { processingAt: { $lte: staleProcessingBefore } },
       { processingAt: { $exists: false } },
+      { processingAt: { $lte: new Date(now - PAYMENT_PROCESSING_STALE_MS) } },
     ],
-  }).limit(100);
+  })
+    .sort({ expiresAt: 1 })
+    .limit(200);
 
-  let processingCredited = 0;
-  let processingExpired = 0;
+  let settled = 0;
+  let expired = 0;
 
-  for (const order of staleProcessing) {
+  for (const order of due) {
     try {
-      if (order.razorpayPaymentId) {
-        const credited = await creditCapturedPaymentToWallet(
-          order,
-          "Checkout expired after payment — credited to your account",
-        );
-        order.status = PAYMENT_ORDER_STATUS.FAILED;
-        order.failedAt = new Date();
-        order.failureReason =
-          credited > 0
-            ? `expired_stale_processing: ₹${credited} credited to your account`
-            : "expired_stale_processing";
-        order.processingAt = undefined;
-        await order.save();
-        await releaseCheckoutHold(order._id);
-        processingCredited += 1;
-      } else {
-        order.status = PAYMENT_ORDER_STATUS.EXPIRED;
-        order.failureReason = "expired_stale_processing";
-        order.processingAt = undefined;
-        await order.save();
-        await releaseCheckoutHold(order._id);
-        processingExpired += 1;
+      if (await settleIfPaid(order)) {
+        settled += 1;
+      } else if (await markOrderExpired(order, "expired_by_sweeper")) {
+        expired += 1;
       }
     } catch (err) {
       logError("expireStalePaymentOrders item failed", {
         paymentOrderId: order._id,
         err,
       });
+      if (now - order.expiresAt.getTime() >= LONGEST_HOLD_MS) {
+        await releaseCheckoutHold(order._id);
+      }
     }
   }
 
-  const processing = processingCredited + processingExpired;
+  // Times still held for orders that are already closed.
+  const holds = await require("../models/Booking")
+    .find({
+      status: "blocked",
+      type: "blocked",
+      activeBooking: true,
+      paymentOrderId: { $exists: true },
+    })
+    .select("paymentOrderId")
+    .limit(500);
+  const closed = holds.length
+    ? await PaymentOrder.find({
+        _id: { $in: holds.map((hold) => hold.paymentOrderId) },
+        status: {
+          $in: [
+            PAYMENT_ORDER_STATUS.FAILED,
+            PAYMENT_ORDER_STATUS.EXPIRED,
+            PAYMENT_ORDER_STATUS.REFUNDED,
+          ],
+        },
+      }).select("_id")
+    : [];
+  for (const order of closed) await releaseCheckoutHold(order._id);
 
-  if (created + processing > 0) {
-    logInfo("payment TTL sweeper", {
-      created,
-      processingCredited,
-      processingExpired,
-    });
+  const total = settled + expired + closed.length;
+  if (total > 0) {
+    logInfo("payment TTL sweeper", { settled, expired, freed: closed.length });
   }
-
-  return {
-    created,
-    processing,
-    processingCredited,
-    processingExpired,
-    total: created + processing,
-  };
+  return { settled, expired, freed: closed.length, total };
 };
 
 module.exports = {

@@ -56,6 +56,11 @@ const fetchOrder = async (orderId) => {
   return client.orders.fetch(orderId);
 };
 
+const fetchOrderPayments = async (orderId) => {
+  const client = getRazorpayClient();
+  return client.orders.fetchPayments(orderId);
+};
+
 const createOrder = async ({ amountPaise, currency, receipt, notes }) => {
   const client = getRazorpayClient();
   return client.orders.create({
@@ -109,6 +114,7 @@ module.exports = {
   verifyWebhookSignature,
   fetchPayment,
   fetchOrder,
+  fetchOrderPayments,
   createOrder,
   assertPaymentCapturedForOrder,
 };

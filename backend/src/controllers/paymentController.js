@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const {
   getPaymentConfig,
   createBookingPaymentOrder,
@@ -131,7 +132,12 @@ exports.handleWebhook = async (req, res) => {
     }
 
     const event = JSON.parse(req.body.toString());
-    const result = await processWebhookEvent(event);
+    // Razorpay repeats an event with the same id. Without it, the same body
+    // is the same event.
+    const eventId =
+      req.headers["x-razorpay-event-id"] ||
+      crypto.createHash("sha256").update(req.body).digest("hex");
+    const result = await processWebhookEvent(event, eventId);
 
     res.json({ received: true, ...result });
   } catch (error) {

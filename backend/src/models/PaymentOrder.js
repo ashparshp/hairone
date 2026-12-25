@@ -69,7 +69,7 @@ const paymentOrderSchema = new mongoose.Schema(
     walletCreditedAmount: Number,
     fulfilledVia: {
       type: String,
-      enum: ["client_verify", "webhook"],
+      enum: ["client_verify", "webhook", "sweeper"],
     },
     // Refund / dispute tracking (populated from Razorpay webhooks)
     refundedAt: Date,

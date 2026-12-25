@@ -187,7 +187,11 @@ class BookingServiceError extends Error {
   }
 }
 
-const prepareBooking = async (user, body) => {
+/**
+ * paidLate: the customer already paid for this time, so the rules about how
+ * early a booking may be made do not apply any more. The time must still be ahead.
+ */
+const prepareBooking = async (user, body, { paidLate = false } = {}) => {
   const {
     userId: requestedUserId,
     shopId,
@@ -221,7 +225,7 @@ const prepareBooking = async (user, body) => {
   const isSpecialType = type === "walk-in" || type === "blocked";
   const mode = bookingMode || "schedule";
 
-  if (shop.blockCustomBookings && !isSpecialType && mode !== "earliest") {
+  if (!paidLate && shop.blockCustomBookings && !isSpecialType && mode !== "earliest") {
     throw new BookingServiceError(
       403,
       "This shop only accepts earliest-available bookings.",
@@ -230,7 +234,7 @@ const prepareBooking = async (user, body) => {
 
   const requesterId = user && user._id ? user._id.toString() : null;
 
-  if (!isSpecialType && requesterId) {
+  if (!paidLate && !isSpecialType && requesterId) {
     const bookingUser = await User.findById(requesterId);
     if (bookingUser?.isFlagged) {
       throw new BookingServiceError(
@@ -299,7 +303,7 @@ const prepareBooking = async (user, body) => {
     );
   }
 
-  if (!isSpecialType) {
+  if (!isSpecialType && !paidLate) {
     const daysDiff = daysBetweenDateStrings(date, istDate);
     if (daysDiff > maxNotice) {
       throw new BookingServiceError(
@@ -330,6 +334,9 @@ const prepareBooking = async (user, body) => {
   const endObj = addMinutes(startObj, durationInt);
   const endTime = format(endObj, "HH:mm");
   const { startAt, endAt } = buildBookingWindowUTC(date, startTime, endTime);
+  if (paidLate && startAt <= new Date()) {
+    throw new BookingServiceError(400, "This time has passed.");
+  }
 
   let status = "upcoming";
   if (type === "blocked") {
@@ -677,6 +684,14 @@ const pickBarberForPrepared = async (prepared, session) => {
   return assignedBarberId;
 };
 
+/** A released hold must not keep its order from being booked again. */
+const forgetReleasedHold = async (paymentOrderId) => {
+  await Booking.updateMany(
+    { paymentOrderId, status: "cancelled", activeBooking: false },
+    { $unset: { paymentOrderId: 1 } },
+  );
+};
+
 /** Soft-lock the slot for the duration of Razorpay checkout. */
 const createCheckoutHold = async (prepared, paymentOrderId) => {
   const existing = await Booking.findOne({
@@ -686,6 +701,7 @@ const createCheckoutHold = async (prepared, paymentOrderId) => {
     activeBooking: true,
   });
   if (existing) return existing;
+  await forgetReleasedHold(paymentOrderId);
 
   const session = await mongoose.startSession();
   try {
@@ -756,8 +772,12 @@ const createCheckoutHold = async (prepared, paymentOrderId) => {
   }
 };
 
-/** Turn a checkout hold into a real booking after payment capture. */
-const confirmCheckoutHold = async (paymentOrderId, prepared, paymentMeta = {}) => {
+/**
+ * Turn a checkout hold into a real booking after payment capture. The time and
+ * price were agreed when the hold was made, so they are not checked again.
+ * Returns null when there is no hold any more.
+ */
+const confirmCheckoutHold = async (paymentOrderId, paymentMeta = {}) => {
   const session = await mongoose.startSession();
   try {
     session.startTransaction();
@@ -774,27 +794,26 @@ const confirmCheckoutHold = async (paymentOrderId, prepared, paymentMeta = {}) =
       return null;
     }
 
-    hold.status = prepared.status || "upcoming";
+    const shop = await Shop.findById(hold.shopId).session(session);
+    if (!shop || shop.isDisabled) {
+      throw new BookingServiceError(403, "This shop is currently unavailable.");
+    }
+    if (hold.endAt && hold.endAt <= new Date()) {
+      throw new BookingServiceError(400, "This time has passed.");
+    }
+
+    hold.status = shop.autoApproveBookings === false ? "pending" : "upcoming";
     hold.type = "online";
-    hold.notes = prepared.notes || undefined;
+    hold.notes = paymentMeta.notes || undefined;
     hold.bookingKey = await generateUniqueBookingKey(session);
     hold.razorpayOrderId = paymentMeta.razorpayOrderId;
     hold.razorpayPaymentId = paymentMeta.razorpayPaymentId;
-    hold.walletCreditApplied = prepared.pricing.walletCreditApplied || 0;
-    hold.amountDue = prepared.pricing.amountDue ?? prepared.pricing.finalPrice;
-    hold.finalPrice = prepared.pricing.finalPrice;
-    hold.originalPrice = prepared.pricing.originalPrice;
-    hold.discountAmount = prepared.pricing.discountAmount;
-    hold.adminCommission = prepared.pricing.adminCommission;
-    hold.adminNetRevenue = prepared.pricing.adminNetRevenue;
-    hold.barberNetRevenue = prepared.pricing.barberNetRevenue;
-    hold.amountCollectedBy = prepared.pricing.collectedBy;
     await hold.save({ session });
 
-    if ((prepared.pricing.walletCreditApplied || 0) > 0) {
+    if ((hold.walletCreditApplied || 0) > 0) {
       await debitWallet(
-        prepared.resolvedUserId,
-        prepared.pricing.walletCreditApplied,
+        hold.userId,
+        hold.walletCreditApplied,
         {
           reason: "booking_payment",
           referenceType: "booking",
@@ -841,4 +860,5 @@ module.exports = {
   createCheckoutHold,
   confirmCheckoutHold,
   releaseCheckoutHold,
+  forgetReleasedHold,
 };
