@@ -33,4 +33,6 @@ const shopSchema = new mongoose.Schema({
   isDisabled: { type: Boolean, default: false }
 }, { timestamps: true });
 
+shopSchema.index({ ownerId: 1 });
+
 module.exports = mongoose.model('Shop', shopSchema);

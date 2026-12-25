@@ -32,15 +32,16 @@ const compressAndUpload = (folder = 'shops') => async (req, res, next) => {
         // 3. Ensure uniqueness with timestamp
         const originalName = req.file.originalname.replace(/[^a-zA-Z0-9.-]/g, '-');
         const timestamp = Date.now();
-        const filename = `${folder}/${timestamp}-${originalName}`;
+        const filename = `${folder}/${timestamp}-${originalName.replace(/\.[^.]*$/, '')}.webp`;
 
         // Compress image
         const compressedBuffer = await sharp(req.file.buffer)
+            .rotate() // as the camera held it
             .resize(1200, 1200, { // Max dimensions, maintain aspect ratio
                 fit: sharp.fit.inside,
                 withoutEnlargement: true
             })
-            .jpeg({ quality: 80, mozjpeg: true }) // Convert to JPEG, 80% quality
+            .webp({ quality: 80 })
             .toBuffer();
 
         // Upload to S3 (no ACL — bucket uses owner-enforced object ownership)
@@ -48,7 +49,7 @@ const compressAndUpload = (folder = 'shops') => async (req, res, next) => {
             Bucket: process.env.DO_SPACES_BUCKET,
             Key: filename,
             Body: compressedBuffer,
-            ContentType: 'image/jpeg',
+            ContentType: 'image/webp',
         });
 
         await s3.send(command);

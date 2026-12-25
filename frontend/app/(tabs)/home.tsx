@@ -178,10 +178,17 @@ export default function HomeScreen() {
 
   const toggleFavorite = async (shopId: string) => {
     if (!user) return;
+    const before = user.favorites || [];
+    const after = before.includes(shopId)
+      ? before.filter((id) => id !== shopId)
+      : [...before, shopId];
     try {
+      // The heart changes at once and goes back if the server says no.
+      if (token) login(token, { ...user, favorites: after });
       const favorites = await toggleFavoriteShop(shopId);
       if (token) login(token, { ...user, favorites });
     } catch (e) {
+      if (token) login(token, { ...user, favorites: before });
       if (__DEV__) console.log("Error toggling favorite:", e);
       showToast("Could not save this salon", "error");
     }

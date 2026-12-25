@@ -11,4 +11,6 @@ const reviewSchema = new mongoose.Schema({
 // Ensure one review per booking
 reviewSchema.index({ bookingId: 1 }, { unique: true });
 
+reviewSchema.index({ shopId: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Review', reviewSchema);

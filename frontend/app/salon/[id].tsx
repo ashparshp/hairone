@@ -289,11 +289,17 @@ export default function ShopDetailsScreen() {
 
   const toggleFavorite = async () => {
     if (!user) return showToast("Please login to save shops", "error");
+    const before = user.favorites || [];
+    const after = before.includes(id as string)
+      ? before.filter((shopId) => shopId !== id)
+      : [...before, id as string];
     try {
+      // The heart changes at once and goes back if the server says no.
+      if (token) login(token, { ...user, favorites: after });
       const favorites = await toggleFavoriteShop(id as string);
-      const updatedUser = { ...user, favorites };
-      if (token) login(token, updatedUser);
+      if (token) login(token, { ...user, favorites });
     } catch (e) {
+      if (token) login(token, { ...user, favorites: before });
       if (__DEV__) console.log("Fav Error", e);
       showToast("Could not update favorites", "error");
     }

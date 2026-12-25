@@ -6,6 +6,7 @@ const {
   DeleteObjectsCommand,
 } = require("@aws-sdk/client-s3");
 const zlib = require("zlib");
+const { EJSON } = mongoose.mongo.BSON;
 const { logger } = require("../utils/logger");
 
 const getS3Client = () =>
@@ -46,7 +47,8 @@ const backupCollectionToGzipBuffer = async (collectionName) => {
 
   let count = 0;
   for await (const doc of cursor) {
-    const line = `${JSON.stringify(doc)}\n`;
+    // Extended JSON keeps ids and dates what they are when put back.
+    const line = `${EJSON.stringify(doc, { relaxed: false })}\n`;
     if (!gzip.write(line)) {
       await new Promise((resolve) => gzip.once("drain", resolve));
     }
@@ -137,7 +139,7 @@ const performBackup = async () => {
 
     const manifest = {
       timestamp: new Date().toISOString(),
-      format: "ndjson.gz",
+      format: "ejson.gz",
       collections: collections.map((col) => col.name),
     };
 
@@ -183,6 +185,9 @@ const performBackup = async () => {
 };
 
 module.exports = {
+  backupCollectionToGzipBuffer,
+  getS3Client,
+  getBackupBucket,
   performBackup,
   getRetentionDays,
 };

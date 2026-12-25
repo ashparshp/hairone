@@ -351,12 +351,11 @@ exports.getAllShops = async (req, res) => {
       shops.sort((a, b) => (a.distance || Infinity) - (b.distance || Infinity));
     }
 
-    const shopsWithSlots = await Promise.all(
-      shops.map(async (shop) => {
-        const nextSlot = await findEarliestSlotForShop(shop, minTime);
-        return { ...shop, nextAvailableSlot: nextSlot };
-      }),
-    );
+    const busy = await loadSlotData(shops);
+    const shopsWithSlots = shops.map((shop) => ({
+      ...shop,
+      nextAvailableSlot: findEarliestSlotForShop(shop, minTime, busy),
+    }));
 
     // Filter out shops with no slots if filtering by time
     const filteredShops = minTime
@@ -397,8 +396,36 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
   return R * c;
 };
 
+/** Today's barbers and taken times for all these salons, in two queries. */
+const loadSlotData = async (shops) => {
+  const { date } = getISTTime();
+  const prevDate = format(subDays(new Date(date), 1), "yyyy-MM-dd");
+  const barbers = await Barber.find({
+    shopId: { $in: shops.map((shop) => shop._id) },
+    isAvailable: true,
+  });
+  const bookings = await Booking.find({
+    barberId: { $in: barbers.map((b) => b._id) },
+    date: { $in: [date, prevDate] },
+    activeBooking: true,
+  }).select("barberId date startTime endTime");
+
+  const group = (rows, key) =>
+    rows.reduce((map, row) => {
+      const id = String(row[key]);
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(row);
+      return map;
+    }, new Map());
+
+  return {
+    barbers: group(barbers, "shopId"),
+    bookings: group(bookings, "barberId"),
+  };
+};
+
 // Helper for Home Screen Card Slot — shortest available service + overnight spillover
-const findEarliestSlotForShop = async (shop, minTimeStr = "00:00") => {
+const findEarliestSlotForShop = (shop, minTimeStr = "00:00", busy) => {
   const { date, minutes: currentISTMinutes } = getISTTime();
   const bufferTime = shop.bufferTime || 0;
 
@@ -409,17 +436,13 @@ const findEarliestSlotForShop = async (shop, minTimeStr = "00:00") => {
     ? Math.min(...availableServices.map((s) => Number(s.duration)))
     : 30;
 
-  const barbers = await Barber.find({ shopId: shop._id, isAvailable: true });
+  const barbers = busy.barbers.get(String(shop._id)) || [];
   if (barbers.length === 0) return null;
 
   const prevDateObj = subDays(new Date(date), 1);
   const prevDate = format(prevDateObj, "yyyy-MM-dd");
 
-  const bookings = await Booking.find({
-    barberId: { $in: barbers.map((b) => b._id) },
-    date: { $in: [date, prevDate] },
-    activeBooking: true,
-  });
+  const bookings = barbers.flatMap((b) => busy.bookings.get(String(b._id)) || []);
 
   const bookingsMap = {};
   barbers.forEach((b) => {

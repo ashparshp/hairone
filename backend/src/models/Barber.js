@@ -33,4 +33,6 @@ const barberSchema = new mongoose.Schema({
   isAvailable: { type: Boolean, default: true }
 });
 
+barberSchema.index({ shopId: 1 });
+
 module.exports = mongoose.model('Barber', barberSchema);

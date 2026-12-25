@@ -117,6 +117,7 @@ app.post(
 );
 
 app.use(express.json());
+app.use(require("./middleware/compressJson"));
 
 // Custom MongoDB Sanitization Middleware
 const sanitizeMongo = (req, res, next) => {

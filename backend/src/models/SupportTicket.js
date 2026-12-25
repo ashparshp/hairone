@@ -13,4 +13,6 @@ const ticketSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
+ticketSchema.index({ userId: 1, updatedAt: -1 });
+
 module.exports = mongoose.model('SupportTicket', ticketSchema);

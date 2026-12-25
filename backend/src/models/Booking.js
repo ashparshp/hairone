@@ -97,6 +97,12 @@ bookingSchema.index(
   { unique: true, sparse: true },
 );
 
+// A customer's list, a salon's day, a barber's free times, and the hourly jobs.
+bookingSchema.index({ userId: 1, createdAt: -1 });
+bookingSchema.index({ shopId: 1, date: 1 });
+bookingSchema.index({ barberId: 1, date: 1 });
+bookingSchema.index({ status: 1, date: 1 });
+
 bookingSchema.index({ bookingKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model("Booking", bookingSchema);

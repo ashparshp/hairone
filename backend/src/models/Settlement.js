@@ -55,4 +55,6 @@ const settlementSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+settlementSchema.index({ shopId: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Settlement", settlementSchema);
