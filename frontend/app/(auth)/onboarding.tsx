@@ -28,7 +28,11 @@ export default function OnboardingScreen() {
   const { colors } = useTheme();
   const { showToast } = useToast();
 
-  const [person, setPerson] = useState({ name: '', email: '', gender: '' });
+  const [person, setPerson] = useState({
+    name: user?.name ?? '',
+    email: user?.email ?? '',
+    gender: user?.gender ?? '',
+  });
   const [avatar, setAvatar] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -99,6 +103,7 @@ export default function OnboardingScreen() {
       if (token) {
         await login(token, { ...user, ...res.data });
       }
+      await dismissOnboarding();
       goToApp();
     } catch (e) {
       console.log(e);

@@ -34,7 +34,7 @@ The app and the server are ready. Until these steps are done the app works as be
 3. **iPhone.** Run `eas credentials`, choose iOS and the build profile, then Push Notifications, and let it create the Apple push key. This needs a paid Apple developer account.
 4. **New build.** Run `eas build` for both platforms and put the new version in the stores. Notifications need native code, so `eas update` alone is not enough.
 
-The version and the runtime version are now 1.1.0. From here on `eas update` reaches only builds from 1.1.0; people with 1.0.0 have to update from the store.
+The version and the runtime version start at 0.0.1 for the first release in the stores. `eas update` reaches only builds with the same runtime version, so raise both when native code changes.
 
 Test on a real phone: notifications do not work in the browser and may not work on an iPhone simulator.
 

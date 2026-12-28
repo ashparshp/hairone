@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ChevronLeft } from "lucide-react-native";
+import { GoogleLogin } from "../../components/auth/GoogleLogin";
 import OtpCodeInput from "../../components/auth/OtpCodeInput";
 import PhoneNumberField from "../../components/auth/PhoneNumberField";
 import Logo from "../../components/Logo";
@@ -20,9 +21,29 @@ import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
-import { normalizeIndianPhone } from "../../utils/phone";
+import { getServerFeatures, ServerFeatures } from "../../services/features";
+import { canUseGoogle } from "../../services/google";
+import { normalizeIndianPhone, phoneProblem, typedPhone } from "../../utils/phone";
 
+/** Google where the server and this build have it, else a code by text. */
 export default function LoginScreen() {
+  const [features, setFeatures] = useState<ServerFeatures | null>(null);
+  const [byPhone, setByPhone] = useState(false);
+
+  useEffect(() => {
+    if (canUseGoogle) void getServerFeatures().then(setFeatures);
+  }, []);
+
+  const google = canUseGoogle && features?.googleLogin !== false;
+  if (!google || byPhone) return <PhoneLogin />;
+  return (
+    <GoogleLogin
+      onUsePhone={features?.otpLogin ? () => setByPhone(true) : undefined}
+    />
+  );
+}
+
+function PhoneLogin() {
   const { login } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
@@ -38,12 +59,7 @@ export default function LoginScreen() {
 
   const verifyingRef = useRef(false);
   const phoneValid = Boolean(normalizeIndianPhone(phone));
-  const phoneError =
-    phone.length > 10
-      ? "This number is too long. Use 10 digits."
-      : phone.length === 10 && !phoneValid
-        ? "Check this number. It should start with 6, 7, 8 or 9."
-        : undefined;
+  const phoneError = phoneProblem(phone);
   const canSubmit =
     !loading && (step === 1 ? phoneValid : otp.length === 4);
 
@@ -59,17 +75,7 @@ export default function LoginScreen() {
     return () => clearTimeout(timer);
   }, [resendIn]);
 
-  const handlePhoneChange = (text: string) => {
-    let digits = text.replace(/\D/g, "");
-    // +91 is already shown — strip country/trunk prefix from paste, keep 10 digits.
-    if (digits.length >= 12 && digits.startsWith("91")) {
-      digits = digits.slice(2);
-    } else if (digits.length >= 11 && digits.startsWith("0")) {
-      digits = digits.slice(1);
-    }
-    // Extra digits stay visible: cutting them could text a stranger.
-    setPhone(digits.slice(0, 12));
-  };
+  const handlePhoneChange = (text: string) => setPhone(typedPhone(text));
 
   const handleSendOtp = async () => {
     const normalized = normalizeIndianPhone(phone);

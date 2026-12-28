@@ -4,12 +4,17 @@ export type ServerFeatures = {
   notifications: boolean;
   whatsapp: boolean;
   keepsAccounts: boolean;
+  googleLogin: boolean;
+  otpLogin: boolean;
 };
 
 const NONE: ServerFeatures = {
   notifications: false,
   whatsapp: false,
   keepsAccounts: false,
+  // Not known while offline, so what this build offers is shown.
+  googleLogin: true,
+  otpLogin: false,
 };
 
 let known: ServerFeatures | null = null;
@@ -23,6 +28,8 @@ async function ask(): Promise<ServerFeatures> {
       notifications: data?.features?.notifications === true,
       whatsapp: data?.features?.whatsapp === true,
       keepsAccounts: data?.features?.keepsAccounts === true,
+      googleLogin: data?.features?.googleLogin === true,
+      otpLogin: data?.features?.otpLogin !== false,
     };
     return known;
   } catch {

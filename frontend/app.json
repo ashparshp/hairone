@@ -2,9 +2,9 @@
   "expo": {
     "name": "hairone",
     "slug": "hairone",
-    "version": "1.1.0",
+    "version": "0.0.1",
     "orientation": "portrait",
-    "runtimeVersion": "1.1.0",
+    "runtimeVersion": "0.0.1",
     "updates": {
       "enabled": true,
       "checkAutomatically": "NEVER",

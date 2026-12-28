@@ -16,6 +16,7 @@ import {
   setOnboardingSkipped,
 } from '../utils/onboarding';
 import { getServerFeatures } from '../services/features';
+import { forgetGoogle } from '../services/google';
 import { readFlag, removeFlag, writeFlag } from '../utils/phoneFlags';
 import {
   clearSessionCache,
@@ -37,6 +38,8 @@ interface AuthContextType {
   /** For replies that already carry the changed profile. */
   updateUser: (profile: User) => Promise<void>;
   dismissOnboarding: () => Promise<void>;
+  /** After the number is added, someone new also gets to see their profile. */
+  phoneAdded: (profile: User) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -87,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [onboardingCheckDone, setOnboardingCheckDone] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const router = useRouter();
   const segments = useSegments();
 
@@ -260,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!userId) return;
 
     setOnboardingDismissed(true);
+    setShowProfile(false);
     try {
       await setOnboardingSkipped(userId);
       if (token && user) {
@@ -276,7 +281,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user, token]);
 
-  const needsOnboarding = needsProfileOnboarding(user, onboardingDismissed);
+  // The server lets nobody do anything else without a phone number.
+  const needsPhone = Boolean(user && !user.phone);
+  const needsOnboarding =
+    needsProfileOnboarding(user, onboardingDismissed) ||
+    Boolean(user && showProfile);
 
   // 2. Protect Routes
   useEffect(() => {
@@ -292,6 +301,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (!user) return;
+
+    if (needsPhone) {
+      if (!inAuthGroup || (segments as string[])[1] !== 'phone') {
+        router.replace('/(auth)/phone' as any);
+      }
+      return;
+    }
 
     // Incomplete profile -> stay on / send to onboarding.
     // Must return here so we don't immediately bounce back to home.
@@ -312,7 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.replace('/(tabs)/home');
       }
     }
-  }, [user, isLoading, onboardingCheckDone, needsOnboarding, segments, router]);
+  }, [user, isLoading, onboardingCheckDone, needsPhone, needsOnboarding, segments, router]);
 
   // 3. Login Function (Saves to Storage)
   const login = React.useCallback(async (newToken: string, newUser: any) => {
@@ -339,6 +355,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
+    setShowProfile(false);
+    void forgetGoogle();
 
     // Without a user the routes below lead to the login page, once.
 
@@ -375,6 +393,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [token, onboardingDismissed]);
 
+  const phoneAdded = React.useCallback(async (profile: User) => {
+    setShowProfile(profile.role === 'user');
+    await updateUser(profile);
+  }, [updateUser]);
+
   const refreshUser = React.useCallback(async () => {
     try {
       const res = await api.get('/auth/me');
@@ -395,7 +418,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser,
     updateUser,
     dismissOnboarding,
-  }), [user, token, isLoading, onboardingCheckDone, needsOnboarding, login, logout, refreshUser, updateUser, dismissOnboarding]);
+    phoneAdded,
+  }), [user, token, isLoading, onboardingCheckDone, needsOnboarding, login, logout, refreshUser, updateUser, dismissOnboarding, phoneAdded]);
 
   return (
     <AuthContext.Provider value={value}>
