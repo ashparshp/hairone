@@ -11,7 +11,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "236958624338-p5fiq0pcqedvp5pkalslrc9jqontsp7n.apps.googleusercontent.com"
       }
     },
     "release-apk": {
@@ -20,7 +21,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "236958624338-p5fiq0pcqedvp5pkalslrc9jqontsp7n.apps.googleusercontent.com"
       }
     },
     "preview-apk": {
@@ -29,7 +31,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api"
+        "EXPO_PUBLIC_API_URL": "https://hairone.api.ashparsh.online/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "236958624338-p5fiq0pcqedvp5pkalslrc9jqontsp7n.apps.googleusercontent.com"
       }
     }
   },
