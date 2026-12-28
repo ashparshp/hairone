@@ -47,6 +47,8 @@ const countOf = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const roundMoney = (n: number) => Math.round(n * 100) / 100;
 
+const EARLIER_PAID = "Your earlier payment went through";
+
 const bookedText = (booking: any, detail = '') =>
   (booking?.status === 'pending' ? 'Request sent to the salon' : 'Booking confirmed') + detail;
 
@@ -387,13 +389,15 @@ export default function ShopDetailsScreen() {
       return ids.map(id => shop.services.find((s:any) => s._id === id)).filter(Boolean);
   };
 
-  const showBooking = (bookingId: string | null) => {
+  /** The page of the booking says it all, so the text is only for when there is none. */
+  const showBooking = (bookingId: string | null, text: string) => {
     done();
     if (fetchBookings) fetchBookings();
     if (bookingId) {
       router.replace({ pathname: "/salon/success", params: { bookingId } } as any);
       return;
     }
+    showToast(text, 'success');
     const homeRoute =
       user?.role === 'owner'
         ? '/(tabs)/dashboard'
@@ -422,8 +426,7 @@ export default function ShopDetailsScreen() {
       return true;
     }
     setPayNotice(null);
-    showToast(paidText, 'success');
-    showBooking(outcome.bookingId);
+    showBooking(outcome.bookingId, paidText);
     return true;
   };
 
@@ -461,6 +464,7 @@ export default function ShopDetailsScreen() {
     setCheckoutOpen(true);
     try {
         let confirmedBookingId: string | null = null;
+        let confirmedText = '';
 
         if (!requiresPayment) {
             if (config.onlinePaymentsEnabled && config.razorpayKeyId) {
@@ -479,12 +483,9 @@ export default function ShopDetailsScreen() {
                 }
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
-                showToast(
-                  bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
+                confirmedText = bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
                     ? ` — ${formatMoney(orderResponse.summary.walletCreditApplied)} account credit used`
-                    : ''),
-                  "success",
-                );
+                    : '');
             } else {
                 const res = await api.post('/bookings', {
                     ...bookingPayload,
@@ -492,12 +493,9 @@ export default function ShopDetailsScreen() {
                 });
                 confirmedBookingId = getBookingId(res.data);
                 await refreshUser();
-                showToast(
-                  bookedText(res.data, walletCreditPreview > 0
+                confirmedText = bookedText(res.data, walletCreditPreview > 0
                     ? ` — ${formatMoney(walletCreditPreview)} account credit used`
-                    : ''),
-                  "success",
-                );
+                    : '');
             }
         } else if (paymentMethod === 'online') {
             if (!config.onlinePaymentsEnabled || !config.razorpayKeyId) {
@@ -512,7 +510,11 @@ export default function ShopDetailsScreen() {
             const earlier = await getPendingPayment(user._id);
             if (earlier) {
                 const outcome = await checkPayment(earlier);
-                if (await finishPayment(earlier, outcome, "Your earlier payment went through")) return;
+                if (await finishPayment(earlier, outcome, EARLIER_PAID)) {
+                    // This is not the visit they just chose, so it has to be said.
+                    if (outcome.state === 'booked') showToast(EARLIER_PAID, "success");
+                    return;
+                }
             } else if (payNotice === NOT_CONFIRMED) {
                 // It was settled while this page was open, so look before paying again.
                 setPayNotice(null);
@@ -525,12 +527,9 @@ export default function ShopDetailsScreen() {
             if (orderResponse.walletOnly) {
                 confirmedBookingId = getBookingId(orderResponse.booking);
                 await refreshUser();
-                showToast(
-                  bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
+                confirmedText = bookedText(orderResponse.booking, orderResponse.summary.walletCreditApplied
                     ? ` — ${formatMoney(orderResponse.summary.walletCreditApplied)} account credit used`
-                    : ''),
-                  "success",
-                );
+                    : '');
             } else {
                 const { paymentOrder, checkout, summary } = orderResponse;
 
@@ -581,15 +580,12 @@ export default function ShopDetailsScreen() {
             });
             confirmedBookingId = getBookingId(res.data);
             await refreshUser();
-            showToast(
-              bookedText(res.data, walletCreditPreview > 0
+            confirmedText = bookedText(res.data, walletCreditPreview > 0
                 ? ` — pay ${formatMoney(amountDuePreview)} at the salon (${formatMoney(walletCreditPreview)} credit used)`
-                : ''),
-              "success",
-            );
+                : '');
         }
 
-        showBooking(confirmedBookingId);
+        showBooking(confirmedBookingId, confirmedText);
     } catch (e: any) {
         if (__DEV__) console.log("Booking Error:", e);
         // Nothing is paid yet when an error ends up here, so a conflict only means the time is gone.
