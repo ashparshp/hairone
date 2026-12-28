@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { useIsFocused } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { useVideoPlayer, VideoView } from "expo-video";
+import * as WebBrowser from "expo-web-browser";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useAuth } from "../../context/AuthContext";
@@ -15,6 +16,8 @@ import { TextButton } from "../ui/Kit";
 
 // The logo comes in during the first six seconds. The rest repeats.
 const LOOP_FROM = 6;
+
+const PRIVACY_URL = "https://ashparshp.github.io/hairone/privacy.html";
 
 export function GoogleLogin({ onUsePhone }: { onUsePhone?: () => void }) {
   const { login } = useAuth();
@@ -82,7 +85,14 @@ export function GoogleLogin({ onUsePhone }: { onUsePhone?: () => void }) {
           <TextButton label="Use phone number" onPress={onUsePhone} />
         ) : null}
         <Text style={styles.terms}>
-          By continuing you agree to our Terms and Privacy Policy
+          By continuing you agree to our{" "}
+          <Text
+            style={styles.link}
+            accessibilityRole="link"
+            onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)}
+          >
+            Privacy Policy
+          </Text>
         </Text>
       </SafeAreaView>
     </View>
@@ -133,6 +143,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   label: { fontSize: 16, fontWeight: "600", color: "#18181b" },
+  link: { textDecorationLine: "underline", color: "#e4e4e7" },
   terms: {
     fontSize: 12,
     lineHeight: 17,
