@@ -50,7 +50,7 @@ export function DeleteAccountSheet({ visible, onClose }: Props) {
     ? ` and your ${formatMoney(user.walletBalance)} account credit is lost`
     : "";
   const meaning = accountKept
-    ? "Upcoming bookings are cancelled and you are logged out. Your details are kept. Logging in again with the same number opens the account again."
+    ? "Upcoming bookings are cancelled and you are logged out. If you sign in again within 30 days, your account comes back. After that your details are erased for good."
     : `This is permanent. Upcoming bookings are cancelled${credit}.`;
   const forOwner =
     user?.role !== "owner"

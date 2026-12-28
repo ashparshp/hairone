@@ -100,10 +100,11 @@ export default function OnboardingScreen() {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
+      // First this: it keeps the profile as it was, and the login the new one.
+      await dismissOnboarding();
       if (token) {
         await login(token, { ...user, ...res.data });
       }
-      await dismissOnboarding();
       goToApp();
     } catch (e) {
       console.log(e);

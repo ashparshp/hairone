@@ -56,7 +56,7 @@ export const setApiAuthToken = (token: string | null) => {
 export const getApiAuthToken = () => memoryToken ?? null;
 
 const isPublicAuthUrl = (url = "") =>
-  /\/auth\/(send-otp|verify-otp|logout)/i.test(url);
+  /\/auth\/(otp|verify|google|logout)/i.test(url);
 
 const clearLocalSession = async () => {
   memoryToken = null;

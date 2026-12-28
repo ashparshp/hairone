@@ -10,11 +10,13 @@ import { BookingDayRow } from '../../components/BookingDayRow';
 import { BookingTimeGrid } from '../../components/BookingTimeGrid';
 import { RemoteImage } from '../../components/RemoteImage';
 import { ShopDetailTabSkeleton } from '../../components/ShopDetailSkeleton';
-import { AppSwitch, BottomBar, Button, Empty, Failed, Group, Header, IconButton, InfoRow, once, PRESSED, Row, Section, Segments } from '../../components/ui/Kit';
+import { AppSwitch, BottomBar, Button, Empty, Failed, Group, Header, IconButton, InfoRow, once, PRESSED, Row, Section, Segments, TextButton } from '../../components/ui/Kit';
 import { BarberChips } from '../../components/booking/BarberChips';
 import { ComboCard, ServiceRow } from '../../components/booking/MenuItem';
 import { PayOption } from '../../components/booking/PayOption';
 import { PhotoGrid } from '../../components/booking/PhotoGrid';
+import { RemoveReviewSheet } from '../../components/booking/RemoveReviewSheet';
+import { ReportReviewSheet } from '../../components/booking/ReportReviewSheet';
 import { ReviewRow } from '../../components/booking/ReviewRow';
 import { SalonCover } from '../../components/booking/SalonCover';
 import { EarliestTime, TimeNote, TimesLoading } from '../../components/booking/TimeStates';
@@ -107,9 +109,14 @@ export default function ShopDetailsScreen() {
   const [bookingType, setBookingType] = useState<'earliest' | 'schedule'>('earliest'); 
 
   // TABS
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['key']>('services');
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['key']>(params.tab === 'reviews' ? 'reviews' : 'services');
 
   // GALLERY STATE
+  const [reported, setReported] = useState<any>(null);
+  const [removing, setRemoving] = useState<any>(null);
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewPages, setReviewPages] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [viewingImage, setViewingImage] = useState<string | null>(null);
 
   const [slots, setSlots] = useState<string[]>([]);
@@ -249,6 +256,8 @@ export default function ShopDetailsScreen() {
       try {
         const reviewsRes = await getShopReviews(id as string);
         setReviews(reviewsRes.reviews);
+        setReviewPage(1);
+        setReviewPages(reviewsRes.totalPages || 1);
         setReviewsFailed(false);
       } catch (err) {
         if (__DEV__) console.log('Reviews fetch error', err);
@@ -387,6 +396,31 @@ export default function ShopDetailsScreen() {
   const getServiceObjectsFromIds = (ids: string[]) => {
       if (!shop?.services || !ids) return [];
       return ids.map(id => shop.services.find((s:any) => s._id === id)).filter(Boolean);
+  };
+
+  const loadMoreReviews = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await getShopReviews(id as string, reviewPage + 1);
+      // A new review moves the others down, so one may come twice.
+      setReviews((before: any[]) => {
+        const seen = new Set(before.map((r) => r._id));
+        return [...before, ...next.reviews.filter((r: any) => !seen.has(r._id))];
+      });
+      setReviewPage(reviewPage + 1);
+      setReviewPages(next.totalPages || 1);
+    } catch {
+      showToast("The other reviews did not load. Try again.", "error");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const reviewAction = (review: any) => {
+    if (user?.role === 'admin') return { label: 'Remove', onPress: () => setRemoving(review) };
+    if (!user || review.userId?._id === user._id) return undefined;
+    return { label: 'Report', onPress: () => setReported(review) };
   };
 
   /** The page of the booking says it all, so the text is only for when there is none. */
@@ -692,7 +726,21 @@ export default function ShopDetailsScreen() {
       }
       return (
         <Group>
-          {reviews.map((review, index) => <ReviewRow key={review._id || index} review={review} />)}
+          {reviews.map((review, index) => (
+            <ReviewRow
+              key={review._id || index}
+              review={review}
+              action={reviewAction(review)}
+            />
+          ))}
+          {reviewPages > reviewPage ? (
+            <TextButton
+              label="Show more"
+              onPress={loadMoreReviews}
+              busy={loadingMore}
+              style={styles.more}
+            />
+          ) : null}
         </Group>
       );
     }
@@ -986,6 +1034,8 @@ export default function ShopDetailsScreen() {
         </SlideInView>
       )}
 
+      <ReportReviewSheet review={reported} shopName={shop?.name} onClose={() => setReported(null)} />
+      <RemoveReviewSheet review={removing} onRemoved={fetchShopDetails} onClose={() => setRemoving(null)} />
     </View>
   );
 }
@@ -994,6 +1044,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   tabs: { paddingTop: 16 },
   combos: { gap: 12 },
+  more: { alignSelf: 'center' },
   photo: { width: '100%', height: '100%' },
   // Right under the header the usual space above a section is too much.
   firstSection: { marginTop: -12 },

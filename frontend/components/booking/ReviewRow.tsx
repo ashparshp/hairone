@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Star } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { TextButton } from "../ui/Kit";
 import { UserAvatar } from "../UserAvatar";
 
 type ReviewRowProps = {
@@ -11,6 +12,8 @@ type ReviewRowProps = {
     createdAt: string;
     userId?: { name?: string; avatar?: string } | null;
   };
+  /** "Report" for customers, "Remove" for the admin. */
+  action?: { label: string; onPress: () => void };
 };
 
 /** "26 Dec", with the year once it is not this one. */
@@ -23,7 +26,7 @@ const formatReviewDate = (createdAt: string) => {
   return year === new Date().getFullYear() ? day : `${day} ${year}`;
 };
 
-export function ReviewRow({ review }: ReviewRowProps) {
+export function ReviewRow({ review, action }: ReviewRowProps) {
   const { colors } = useTheme();
   const name = review.userId?.name || "Customer";
   return (
@@ -58,6 +61,15 @@ export function ReviewRow({ review }: ReviewRowProps) {
           {review.comment}
         </Text>
       ) : null}
+      {action ? (
+        <TextButton
+          label={action.label}
+          tone="muted"
+          onPress={action.onPress}
+          accessibilityLabel={`${action.label} the review by ${name}`}
+          style={styles.action}
+        />
+      ) : null}
     </View>
   );
 }
@@ -69,5 +81,6 @@ const styles = StyleSheet.create({
   name: { fontSize: 15, fontWeight: "600" },
   stars: { flexDirection: "row", gap: 2 },
   date: { fontSize: 13, alignSelf: "flex-start" },
+  action: { alignSelf: "flex-start", marginTop: 4, marginBottom: -10 },
   comment: { fontSize: 15, lineHeight: 21, marginTop: 10 },
 });

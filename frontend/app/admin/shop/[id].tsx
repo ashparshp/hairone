@@ -279,6 +279,18 @@ export default function AdminShop() {
                     value={formatDate(shop.createdAt)}
                   />
                 ) : null}
+                {suspended || !shop.reviewCount ? null : (
+                  <AdminRow
+                    title="Reviews"
+                    subtitle={plural(shop.reviewCount, "review")}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/salon/[id]",
+                        params: { id, tab: "reviews" },
+                      } as any)
+                    }
+                  />
+                )}
                 {suspended ? null : (
                   <AdminRow
                     title="Photos"

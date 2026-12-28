@@ -1,6 +1,8 @@
 export interface User {
   _id: string;
   phone: string;
+  /** False for a number that was typed in, which can still be corrected. */
+  phoneVerified?: boolean;
   role: "user" | "owner" | "admin";
   name?: string;
   myShopId?: string | { _id: string };

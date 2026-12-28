@@ -7,6 +7,12 @@ import { useTheme } from "../../context/ThemeContext";
 import { useToast } from "../../context/ToastContext";
 import api from "../../services/api";
 import { getErrorMessage } from "../../utils/adminDisplay";
+import {
+  normalizeIndianPhone,
+  phoneProblem,
+  typedPhone,
+} from "../../utils/phone";
+import PhoneNumberField from "../auth/PhoneNumberField";
 import { once, TextButton } from "../ui/Kit";
 import { Press } from "../ui/Press";
 import { UserAvatar } from "../UserAvatar";
@@ -24,6 +30,9 @@ export function EditProfileSheet({ visible, onClose }: Props) {
   const [avatar, setAvatar] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [phone, setPhone] = useState("");
+  const canChangePhone = user?.phoneVerified === false;
+  const number = normalizeIndianPhone(phone);
 
   useEffect(() => {
     if (!visible) return;
@@ -32,6 +41,7 @@ export function EditProfileSheet({ visible, onClose }: Props) {
       email: user?.email || "",
       gender: user?.gender || "",
     });
+    setPhone(user?.phone || "");
     setShowErrors(false);
     setAvatar(user?.avatar || null);
     setError("");
@@ -53,9 +63,13 @@ export function EditProfileSheet({ visible, onClose }: Props) {
     const errors = getPersonErrors(person);
     setShowErrors(true);
     setError("");
-    if (errors.name || errors.email) return;
+    if (errors.name || errors.email || (canChangePhone && !number)) return;
     setSaving(true);
     try {
+      // First, because another account may already have this number.
+      if (canChangePhone && number !== user?.phone) {
+        await api.put("/auth/phone", { phone: number });
+      }
       const formData = new FormData();
       formData.append("name", person.name.trim());
       formData.append("email", person.email.trim());
@@ -95,6 +109,7 @@ export function EditProfileSheet({ visible, onClose }: Props) {
     person.name.trim() !== (user?.name || "") ||
     person.email.trim() !== (user?.email || "") ||
     person.gender !== (user?.gender || "") ||
+    (canChangePhone && number !== user?.phone) ||
     avatar !== (user?.avatar || null);
 
   return (
@@ -140,6 +155,17 @@ export function EditProfileSheet({ visible, onClose }: Props) {
         onChange={setPerson}
         showErrors={showErrors}
       />
+      {canChangePhone ? (
+        <PhoneNumberField
+          value={phone}
+          onChangeText={(text) => setPhone(typedPhone(text))}
+          error={
+            phoneProblem(phone) ||
+            (showErrors && !number ? "Please enter your number" : undefined)
+          }
+          editable={!saving}
+        />
+      ) : null}
     </Sheet>
   );
 }

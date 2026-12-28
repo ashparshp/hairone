@@ -188,7 +188,7 @@ export default function ProfileScreen() {
       <Sheet
         visible={open === "logout"}
         title="Log out?"
-        text="You will need a new code to log in again."
+        text="You can log in again at any time."
         confirmLabel="Log out"
         onConfirm={() => {
           close();
