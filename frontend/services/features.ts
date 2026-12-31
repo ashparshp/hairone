@@ -6,6 +6,7 @@ export type ServerFeatures = {
   keepsAccounts: boolean;
   googleLogin: boolean;
   otpLogin: boolean;
+  reviewLogin: boolean;
 };
 
 const NONE: ServerFeatures = {
@@ -15,6 +16,7 @@ const NONE: ServerFeatures = {
   // Not known while offline, so what this build offers is shown.
   googleLogin: true,
   otpLogin: false,
+  reviewLogin: false,
 };
 
 let known: ServerFeatures | null = null;
@@ -30,6 +32,7 @@ async function ask(): Promise<ServerFeatures> {
       keepsAccounts: data?.features?.keepsAccounts === true,
       googleLogin: data?.features?.googleLogin === true,
       otpLogin: data?.features?.otpLogin !== false,
+      reviewLogin: data?.features?.reviewLogin === true,
     };
     return known;
   } catch {

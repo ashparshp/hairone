@@ -29,6 +29,7 @@ import { normalizeIndianPhone, phoneProblem, typedPhone } from "../../utils/phon
 export default function LoginScreen() {
   const [features, setFeatures] = useState<ServerFeatures | null>(null);
   const [byPhone, setByPhone] = useState(false);
+  const [review, setReview] = useState(false);
 
   useEffect(() => {
     if (canUseGoogle) void getServerFeatures().then(setFeatures);
@@ -36,14 +37,22 @@ export default function LoginScreen() {
 
   const google = canUseGoogle && features?.googleLogin !== false;
   if (!google || byPhone) return <PhoneLogin />;
+  if (review) return <PhoneLogin onLeaveReview={() => setReview(false)} />;
   return (
     <GoogleLogin
       onUsePhone={features?.otpLogin ? () => setByPhone(true) : undefined}
+      onReview={features?.reviewLogin ? () => setReview(true) : undefined}
     />
   );
 }
 
-function PhoneLogin() {
+/**
+ * With onLeaveReview it is the login of the store's reviewers: they have a
+ * longer code already, and no text message is sent.
+ */
+function PhoneLogin({ onLeaveReview }: { onLeaveReview?: () => void }) {
+  const review = Boolean(onLeaveReview);
+  const codeLength = review ? 6 : 4;
   const { login } = useAuth();
   const { colors } = useTheme();
   const { showToast } = useToast();
@@ -61,10 +70,15 @@ function PhoneLogin() {
   const phoneValid = Boolean(normalizeIndianPhone(phone));
   const phoneError = phoneProblem(phone);
   const canSubmit =
-    !loading && (step === 1 ? phoneValid : otp.length === 4);
+    !loading && (step === 1 ? phoneValid : otp.length === codeLength);
 
   useEffect(() => {
-    if (step === 2 && otp.length === 4 && !loading && !verifyingRef.current) {
+    if (
+      step === 2 &&
+      otp.length === codeLength &&
+      !loading &&
+      !verifyingRef.current
+    ) {
       handleLogin();
     }
   }, [otp, step]);
@@ -107,7 +121,7 @@ function PhoneLogin() {
   };
 
   const handleLogin = async () => {
-    if (otp.length !== 4 || verifyingRef.current) return;
+    if (otp.length !== codeLength || verifyingRef.current) return;
 
     const normalized = normalizeIndianPhone(phone);
     if (!normalized) {
@@ -169,13 +183,17 @@ function PhoneLogin() {
         >
           <FadeInView duration={380}>
             <View style={styles.top}>
-              {step === 1 ? (
+              {step === 1 && !review ? (
                 <View style={styles.logo}>
                   <Logo width={LOGO_WIDTH} height={(LOGO_WIDTH * 200) / 512} />
                 </View>
               ) : (
                 <TouchableOpacity
-                  onPress={once(handleChangeNumber)}
+                  onPress={once(
+                    step === 1 && onLeaveReview
+                      ? onLeaveReview
+                      : handleChangeNumber,
+                  )}
                   disabled={loading}
                   style={styles.back}
                   activeOpacity={PRESSED}
@@ -195,12 +213,20 @@ function PhoneLogin() {
                 style={[styles.title, { color: colors.text }]}
                 accessibilityRole="header"
               >
-                {step === 1 ? "Log in or sign up" : "Enter the code"}
+                {step === 2
+                  ? "Enter the code"
+                  : review
+                    ? "App review"
+                    : "Log in or sign up"}
               </Text>
               <Text style={[styles.text, { color: colors.textMuted }]}>
-                {step === 1
-                  ? "We will send a 4-digit code to your phone."
-                  : `We sent 4 digits to ${shownPhone}.`}
+                {review
+                  ? step === 1
+                    ? "Enter the phone number from the review notes."
+                    : "Enter the 6-digit code from the review notes."
+                  : step === 1
+                    ? "We will send a 4-digit code to your phone."
+                    : `We sent 4 digits to ${shownPhone}.`}
               </Text>
 
               {step === 1 ? (
@@ -223,6 +249,7 @@ function PhoneLogin() {
                   }}
                   error={otpError}
                   editable={!loading}
+                  length={codeLength}
                 />
               )}
 
@@ -234,7 +261,7 @@ function PhoneLogin() {
                 style={styles.button}
               />
 
-              {step === 2 ? (
+              {step === 2 && !review ? (
                 <View style={styles.links}>
                   <TextButton
                     label={

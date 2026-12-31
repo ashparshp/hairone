@@ -19,7 +19,13 @@ const LOOP_FROM = 6;
 
 const PRIVACY_URL = "https://ashparshp.github.io/hairone/privacy.html";
 
-export function GoogleLogin({ onUsePhone }: { onUsePhone?: () => void }) {
+type Props = {
+  onUsePhone?: () => void;
+  /** Only while the server has a login for the store's reviewers. */
+  onReview?: () => void;
+};
+
+export function GoogleLogin({ onUsePhone, onReview }: Props) {
   const { login } = useAuth();
   const { showToast } = useToast();
   const focused = useIsFocused();
@@ -93,6 +99,18 @@ export function GoogleLogin({ onUsePhone }: { onUsePhone?: () => void }) {
           >
             Privacy Policy
           </Text>
+          {onReview ? (
+            <>
+              {"  ·  "}
+              <Text
+                style={styles.link}
+                accessibilityRole="link"
+                onPress={onReview}
+              >
+                App review
+              </Text>
+            </>
+          ) : null}
         </Text>
       </SafeAreaView>
     </View>
